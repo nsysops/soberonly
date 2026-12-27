@@ -153,8 +153,10 @@ function downloadIcs(title, venue, isoDate, timeStr) {
 
 // Application state
 const state = {
-  mode: 'home', // 'home' | 'app'
-  appSub: 'people', // 'people' | 'calendar' | 'travel' | 'founder'
+  view: 'home', // 'home' | 'explore' | 'social' | 'cities' | 'app'
+  socialSub: 'company', // 'company' | 'crews' | 'milestones'
+  appSub: 'people', // 'people' | 'calendar' | 'contribute' | 'founder'
+  drawerOpen: false,
   device: detectDevice(),
   bannerDismissed: false,
   citiesData: { goalRequests: 250, liveHubs: [], launchingNext: [] },
@@ -337,6 +339,23 @@ function catPillClass(cat) {
   return 'pill-sun';
 }
 
+function setView(view, sub = null, scrollTarget = null) {
+  state.view = view;
+  if (sub && view === 'social') state.socialSub = sub;
+  if (sub && view === 'app') state.appSub = sub;
+  state.drawerOpen = false;
+  render();
+  if (scrollTarget) {
+    requestAnimationFrame(() => {
+      const el = document.getElementById(scrollTarget);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      else window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  } else {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+}
+
 function renderBanner() {
   if (state.bannerDismissed) return '';
   if (state.device === 'desktop') {
@@ -344,7 +363,7 @@ function renderBanner() {
       <div class="app-banner-inner">
         <span><strong>${APP_STORES.live ? 'SoberOnly is now on iPhone and Android.' : 'SoberOnly for iPhone and Android is coming soon.'}</strong> Save plans, get alerts when friends are free, and carry your meetings anywhere.</span>
         <div class="row-gap">
-          <a href="#download" class="btn btn-sm btn-ink">${APP_STORES.live ? 'Get the app' : 'Join beta'}</a>
+          <button class="btn btn-sm btn-ink" data-go-download>${APP_STORES.live ? 'Get the app' : 'Join beta'}</button>
           <button class="icon-close" data-dismiss-banner aria-label="Dismiss banner">×</button>
         </div>
       </div>
@@ -361,7 +380,7 @@ function renderBanner() {
         </div>
       </div>
       <div class="row-gap">
-        <a href="#download" class="btn btn-sm ${APP_STORES.live ? 'btn-sky' : 'btn-ink'}">${APP_STORES.live ? (isIos ? 'Get' : 'Install') : 'Join beta'}</a>
+        <button class="btn btn-sm ${APP_STORES.live ? 'btn-sky' : 'btn-ink'}" data-go-download>${APP_STORES.live ? (isIos ? 'Get' : 'Install') : 'Join beta'}</button>
         <button class="icon-close" data-dismiss-banner aria-label="Dismiss banner">×</button>
       </div>
     </div>
@@ -371,46 +390,45 @@ function renderBanner() {
 function renderHeader() {
   const city = getCity();
   const displayName = state.profile?.display_name || (state.user?.email ? state.user.email.split('@')[0] : '');
-  const pinSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#FF5A2C" stroke-width="2.4" style="flex-shrink:0"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>';
-  const chevSvg = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="flex-shrink:0"><path d="m6 9 6 6 6-6"/></svg>';
+  const pinSvg = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#FF5A2C" stroke-width="2.4" style="flex-shrink:0"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>';
+  const chevSvg = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="flex-shrink:0"><path d="m6 9 6 6 6-6"/></svg>';
+  const menuSvg = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
+  const navItems = [
+    ['home', 'Home'],
+    ['explore', 'Explore'],
+    ['social', 'Social'],
+    ['cities', 'Cities'],
+    ['app', 'Member App']
+  ];
   return `<header class="site-nav">
     <div class="site-nav-inner">
       <div class="nav-left">
-        <button class="brand" data-mode="home" aria-label="SoberOnly home">
-          ${logoSvg(28, '#FF5A2C', '#121318')}
+        <button class="brand" data-view="home" aria-label="SoberOnly home">
+          ${logoSvg(26, '#FF5A2C', '#121318')}
           <span>SoberOnly</span>
         </button>
-        <button class="city-btn city-btn-desktop" data-open-modal="city" aria-label="Choose city">
+        <button class="city-btn" data-open-modal="city" aria-label="Choose city">
           ${pinSvg}
-          <span class="truncate">${escapeHtml(city.name)}</span>
+          <span class="city-label-short">${escapeHtml(city.short)}</span>
+          <span class="city-label-full">${escapeHtml(city.name)}</span>
           ${chevSvg}
         </button>
       </div>
       <nav class="nav-links" aria-label="Main">
-        <a href="#tonight" data-mode="home">Tonight</a>
-        <a href="#company" data-mode="home">Looking for company</a>
-        <a href="#crews" data-mode="home">Crews</a>
-        <a href="#milestones" data-mode="home">Milestones</a>
-        <a href="#submit" data-mode="home">Submit</a>
-        <button data-mode="app" style="${state.mode === 'app' ? 'color:var(--sun)' : ''}">Member App</button>
+        ${navItems.map(([k, label]) => `<button data-view="${k}" class="${state.view === k ? 'active' : ''}">${label}</button>`).join('')}
       </nav>
       <div class="nav-right">
-        ${state.user ? `
-          <button class="btn btn-soft btn-sm" data-mode="app">${escapeHtml(displayName || 'Account')}</button>
-          <button class="btn btn-outline btn-sm" data-signout>Sign out</button>
-        ` : `
-          <button class="btn btn-ghost" style="padding:8px 10px;font-size:13px" data-auth-open="login">Sign in</button>
-          <button class="btn btn-ink btn-sm" data-auth-open="join">Join free</button>
-        `}
+        <div class="nav-auth">
+          ${state.user ? `
+            <button class="btn btn-soft btn-sm" data-view="app">${escapeHtml(displayName || 'Account')}</button>
+            <button class="btn btn-outline btn-sm" data-signout>Sign out</button>
+          ` : `
+            <button class="btn btn-ghost" style="padding:8px 10px;font-size:13px" data-auth-open="login">Sign in</button>
+            <button class="btn btn-ink btn-sm" data-auth-open="join">Join free</button>
+          `}
+        </div>
+        <button class="menu-btn" data-toggle-drawer aria-label="Open menu" aria-expanded="${state.drawerOpen ? 'true' : 'false'}">${menuSvg}</button>
       </div>
-    </div>
-    <div class="mobile-city-bar">
-      <button class="city-btn" data-open-modal="city" aria-label="Choose city">
-        ${pinSvg}
-        <span class="truncate">${escapeHtml(city.name)}</span>
-        ${chevSvg}
-      </button>
-      <button class="mobile-app-link" data-mode="${state.mode === 'app' ? 'home' : 'app'}">${state.mode === 'app' ? 'Back to Home' : 'Member App'}</button>
     </div>
   </header>`;
 }
@@ -440,14 +458,45 @@ function getHeroHighlights(city) {
   return picks.slice(0, 3);
 }
 
+function renderEventCard(item) {
+  const saved = state.savedIds.has(item.id);
+  const barColor = item.cat === 'AA' || item.cat === 'NA' ? 'var(--sky)' : item.cat === 'activity' ? 'var(--mint)' : item.cat === 'faith' ? 'var(--gold)' : 'var(--sun)';
+  return `<article class="card card-flush lift">
+    ${item.img ? `<img class="card-media" src="${item.img}" alt="${escapeHtml(item.title)}" />` : `<div class="card-bar" style="background:${barColor}"></div>`}
+    <div class="card-body">
+      <div class="meta-row">
+        <span class="pill ${catPillClass(item.cat)}">${escapeHtml(item.tag)}</span>
+        <span class="muted">${escapeHtml(item.source)}</span>
+      </div>
+      <p class="muted" style="font-weight:700">${escapeHtml(item.when)}</p>
+      <h3 class="tight" style="font-size:17px;font-weight:800;line-height:1.25">${escapeHtml(item.title)}</h3>
+      <p class="text-sm truncate">${escapeHtml([item.place, item.city].filter(Boolean).join(', '))}</p>
+      ${item.address ? `<p class="muted truncate">${escapeHtml(item.address)}</p>` : ''}
+      ${item.formats?.length ? `<div class="chips" style="margin-top:2px">${item.formats.slice(0, 3).map(f => `<span class="pill pill-soft">${escapeHtml(f)}</span>`).join('')}</div>` : ''}
+      <div class="card-actions">
+        <button class="action-btn ${saved ? 'saved' : ''}" data-save-item="${escapeHtml(item.id)}">${saved ? 'Saved' : 'Save'}</button>
+        <button class="action-btn sky" data-lfc-for="${escapeHtml(item.title)}">Find company</button>
+        <button class="action-btn" data-ics-item="${escapeHtml(item.id)}">Add .ics</button>
+      </div>
+      ${item.url ? `<a href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer" style="font-size:12px;font-weight:700;color:var(--sky);margin-top:2px">Official source</a>` : ''}
+    </div>
+  </article>`;
+}
+
 function renderHome() {
   const city = getCity();
   const now = localNowParts(city.timeZone);
   const heroItems = getHeroHighlights(city);
   const scheduleAll = filteredSchedule();
-  const shown = scheduleAll.slice(0, state.limit);
-  const remaining = Math.max(0, scheduleAll.length - shown.length);
+  const previewItems = scheduleAll.filter(x => x.type === 'event').slice(0, 3);
+  if (previewItems.length < 3) {
+    for (const item of scheduleAll) {
+      if (previewItems.length >= 3) break;
+      if (!previewItems.some(p => p.id === item.id)) previewItems.push(item);
+    }
+  }
   const liveCountLabel = city.slug === 'omaha-ne' ? `${state.meetings.length + allEvents().length}` : `${city.plans}`;
+  const arrowRight = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>';
 
   return `
   <section class="hero">
@@ -457,15 +506,15 @@ function renderHome() {
         <h1>Find your people.<br /><span>Live your life.</span></h1>
         <p class="hero-sub">See what is happening sober in <strong>${escapeHtml(city.short)}</strong> tonight, find someone to go with, and turn one good plan into a real crew of friends.</p>
         <div class="hero-actions">
-          <a href="#tonight" class="btn btn-sun btn-lg">See tonight in ${escapeHtml(city.short)} <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
-          <button class="btn btn-outline btn-lg" data-open-modal="lfc">I am looking for company</button>
+          <button class="btn btn-sun btn-lg" data-view="explore">Explore Tonight ${arrowRight}</button>
+          <button class="btn btn-outline btn-lg" data-open-modal="lfc">Looking for company</button>
         </div>
         <div class="hero-stats">
           <span class="row-gap">
             <span class="avatar-stack">${['M', 'J', 'D', 'T'].map((l, i) => avatarHtml(l, AV_COLORS[i], 22, '#F7F5F0')).join('')}</span>
-            <span>${city.freeTonight} people free tonight</span>
+            <span>${city.freeTonight} free tonight</span>
           </span>
-          <span>${liveCountLabel} listings in ${escapeHtml(city.short)}</span>
+          <span>${liveCountLabel} sober listings</span>
           <span>100% alcohol free</span>
         </div>
       </div>
@@ -477,61 +526,60 @@ function renderHome() {
           <div class="hero-photo-meta">
             <div>
               <p class="eyebrow eyebrow-gold">Tonight in ${escapeHtml(city.short)}</p>
-              <p class="tight" style="font-size:21px;font-weight:800;margin-top:2px">${formatShortDate(now.isoDate)}</p>
+              <p class="tight" style="font-size:20px;font-weight:800;margin-top:2px">${formatShortDate(now.isoDate)}</p>
             </div>
             <span class="pill pill-glass">${escapeHtml(now.label)}</span>
           </div>
         </div>
         <div>
           ${heroItems.map(item => `
-            <a href="#tonight" class="hero-board-row">
+            <button class="hero-board-row" data-view="explore">
               <div style="min-width:0">
                 <div class="row-gap">
                   <span class="pill ${catPillClass(item.cat)}">${escapeHtml(item.tag)}</span>
                   <span class="muted">${escapeHtml(item.when)}</span>
                 </div>
-                <p style="font-size:14px;font-weight:800;margin-top:5px" class="truncate">${escapeHtml(item.title)}</p>
+                <p style="font-size:14px;font-weight:800;margin-top:4px" class="truncate">${escapeHtml(item.title)}</p>
               </div>
               <div style="text-align:right;flex-shrink:0">
                 <p style="font-size:12px;font-weight:700;color:var(--mint)">${item.going} going</p>
                 <p style="font-size:12px;font-weight:600;color:var(--sky)">${item.lfc} looking</p>
               </div>
-            </a>
+            </button>
           `).join('')}
         </div>
       </div>
     </div>
   </section>
 
-  <section id="company" class="section section-white">
+  <section class="section-compact section-white">
     <div class="container">
-      <div class="section-head">
+      <div class="section-head-inline">
         <div>
           <p class="eyebrow eyebrow-sky">Looking for company</p>
-          <h2 class="h2">Nobody has to go alone.</h2>
-          <p class="lead">Going to a meeting, a sober dance, or just free tonight? Post it so other sober locals can join you in one tap.</p>
+          <h2 class="h2-sm">Nobody has to go alone.</h2>
         </div>
-        <button class="btn btn-sky" data-open-modal="lfc">+ Post that you are looking</button>
+        <button class="btn btn-ghost btn-sm" style="color:var(--sky);font-weight:700" data-view="social" data-sub="company">See all ${arrowRight}</button>
       </div>
-      <div class="grid-4">
-        ${state.lfc.map(p => {
+      <div class="h-strip">
+        ${state.lfc.slice(0, 3).map(p => {
           const joined = state.joinedLfc.has(p.id);
           const count = p.joined + (joined ? 1 : 0);
           const full = count >= p.size - 1 && !joined;
-          return `<article class="card card-paper lift">
+          return `<article class="card card-paper lift" style="padding:16px;gap:8px">
             <div class="row-gap">
-              ${avatarHtml(p.name[0], p.c, 38, '#F7F5F0')}
+              ${avatarHtml(p.name[0], p.c, 34, '#F7F5F0')}
               <div style="min-width:0">
-                <p style="font-size:14px;font-weight:800">${escapeHtml(p.name)}</p>
-                <p class="muted">${escapeHtml(p.badge)}</p>
+                <p style="font-size:14px;font-weight:800" class="truncate">${escapeHtml(p.name)}</p>
+                <p class="muted truncate">${escapeHtml(p.badge)}</p>
               </div>
             </div>
             <div>
-              <p style="font-size:12px;font-weight:800;color:var(--sky)">${escapeHtml(p.ev)}</p>
-              <p class="muted">${escapeHtml(p.when)}</p>
+              <p style="font-size:12px;font-weight:800;color:var(--sky)" class="truncate">${escapeHtml(p.ev)}</p>
+              <p class="muted truncate">${escapeHtml(p.when)}</p>
             </div>
-            <p class="text-sm">${escapeHtml(p.note)}</p>
-            <div class="meta-row" style="margin-top:auto;padding-top:12px;border-top:1px solid var(--line)">
+            <p class="text-sm" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${escapeHtml(p.note)}</p>
+            <div class="meta-row" style="margin-top:auto;padding-top:10px;border-top:1px solid var(--line)">
               <span style="font-weight:700;color:var(--ink-2)">${count + 1} of ${p.size} going</span>
               <button class="btn btn-sm ${joined ? 'btn-ink' : full ? 'btn-soft' : 'btn-sky'}" data-join-lfc="${escapeHtml(p.id)}" ${full ? 'disabled' : ''}>${joined ? 'You are in' : full ? 'Full' : `Join ${escapeHtml(p.name)}`}</button>
             </div>
@@ -541,12 +589,82 @@ function renderHome() {
     </div>
   </section>
 
-  <section id="tonight" class="section">
+  <section class="section-compact">
+    <div class="container">
+      <div class="section-head-inline">
+        <div>
+          <p class="eyebrow eyebrow-sun">Coming up in ${escapeHtml(city.short)}</p>
+          <h2 class="h2-sm">Sober plans &amp; meetings.</h2>
+        </div>
+        <button class="btn btn-ghost btn-sm" style="color:var(--sun);font-weight:700" data-view="explore">See all ${liveCountLabel}+ ${arrowRight}</button>
+      </div>
+      <div class="h-strip">
+        ${previewItems.map(item => {
+          const saved = state.savedIds.has(item.id);
+          const barColor = item.cat === 'AA' || item.cat === 'NA' ? 'var(--sky)' : item.cat === 'activity' ? 'var(--mint)' : 'var(--sun)';
+          return `<article class="card card-flush lift">
+            ${item.img ? `<img class="card-media" style="height:132px" src="${item.img}" alt="${escapeHtml(item.title)}" />` : `<div class="card-bar" style="background:${barColor}"></div>`}
+            <div class="card-body" style="padding:14px;gap:6px">
+              <div class="meta-row">
+                <span class="pill ${catPillClass(item.cat)}">${escapeHtml(item.tag)}</span>
+                <span class="muted">${escapeHtml(item.when)}</span>
+              </div>
+              <h3 class="tight truncate" style="font-size:16px;font-weight:800">${escapeHtml(item.title)}</h3>
+              <p class="text-sm truncate">${escapeHtml([item.place, item.city].filter(Boolean).join(', '))}</p>
+              <div class="card-actions" style="grid-template-columns:1fr 1fr;padding-top:10px">
+                <button class="action-btn ${saved ? 'saved' : ''}" data-save-item="${escapeHtml(item.id)}">${saved ? 'Saved' : 'Save'}</button>
+                <button class="action-btn sky" data-lfc-for="${escapeHtml(item.title)}">Find company</button>
+              </div>
+            </div>
+          </article>`;
+        }).join('')}
+      </div>
+      <div style="margin-top:14px">
+        <button class="btn btn-outline btn-sm" data-view="explore">Browse all ${liveCountLabel}+ plans &amp; meetings ${arrowRight}</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="download" class="section-compact section-white">
+    <div class="container split-even" style="align-items:stretch">
+      <div class="card" style="background:var(--ink);color:#fff;border-color:var(--ink);padding:22px;gap:14px">
+        <div>
+          <p class="eyebrow eyebrow-gold">SoberOnly mobile apps</p>
+          <h2 class="h2-sm" style="color:#fff">Plans in your pocket.</h2>
+          <p style="font-size:13px;color:#C9CAD1;margin-top:4px">Push alerts, home screen widgets, passkeys, and offline saved meetings for iPhone and Android.</p>
+        </div>
+        ${renderDownloadBlock()}
+      </div>
+      <div class="card" style="padding:22px;gap:14px">
+        <div>
+          <p class="eyebrow eyebrow-sun">Want more?</p>
+          <h2 class="h2-sm">Explore everything SoberOnly offers.</h2>
+          <p class="text-sm" style="margin-top:4px">Jump straight to community tools, crews, milestones, and city expansion without endless scrolling.</p>
+        </div>
+        <div class="quick-pills">
+          <button class="quick-pill" data-view="app" data-sub="contribute"><span>Submit an event</span>${arrowRight}</button>
+          <button class="quick-pill" data-view="app" data-sub="contribute" data-scroll="digest-section"><span>Weekly digest</span>${arrowRight}</button>
+          <button class="quick-pill" data-view="cities"><span>Vote for your city</span>${arrowRight}</button>
+          <a class="quick-pill" href="${SOCIAL_LINKS.facebook}" target="_blank" rel="noopener noreferrer"><span>Facebook community</span>${arrowRight}</a>
+        </div>
+      </div>
+    </div>
+  </section>`;
+}
+
+function renderExplore() {
+  const city = getCity();
+  const scheduleAll = filteredSchedule();
+  const shown = scheduleAll.slice(0, state.limit);
+  const remaining = Math.max(0, scheduleAll.length - shown.length);
+
+  return `
+  <section class="section" style="padding-top:28px">
     <div class="container">
       <div class="section-head">
         <div>
           <p class="eyebrow eyebrow-sun">Explore without an account</p>
-          <h2 class="h2">Sober schedule in ${escapeHtml(city.short)}</h2>
+          <h1 class="h2" style="font-size:clamp(26px, 3.4vw, 38px)">Sober schedule in ${escapeHtml(city.short)}</h1>
           <p class="lead">${city.slug === 'omaha-ne' ? `Includes ${state.meetings.length} verified Omaha AA and NA meetings plus live Supabase updates.` : `Showing curated sober socials and live updates. Full automated AA and NA feeds connect per city in Supabase.`}</p>
         </div>
         <div class="chips-scroll">
@@ -579,52 +697,82 @@ function renderHome() {
 
       ${shown.length ? `
         <div class="grid-3">
-          ${shown.map(item => {
-            const saved = state.savedIds.has(item.id);
-            const barColor = item.cat === 'AA' || item.cat === 'NA' ? 'var(--sky)' : item.cat === 'activity' ? 'var(--mint)' : item.cat === 'faith' ? 'var(--gold)' : 'var(--sun)';
-            return `<article class="card card-flush lift">
-              ${item.img ? `<img class="card-media" src="${item.img}" alt="${escapeHtml(item.title)}" />` : `<div class="card-bar" style="background:${barColor}"></div>`}
-              <div class="card-body">
-                <div class="meta-row">
-                  <span class="pill ${catPillClass(item.cat)}">${escapeHtml(item.tag)}</span>
-                  <span class="muted">${escapeHtml(item.source)}</span>
-                </div>
-                <p class="muted" style="font-weight:700">${escapeHtml(item.when)}</p>
-                <h3 class="tight" style="font-size:18px;font-weight:800;line-height:1.25">${escapeHtml(item.title)}</h3>
-                <p class="text-sm">${escapeHtml([item.place, item.city].filter(Boolean).join(', '))}</p>
-                ${item.address ? `<p class="muted">${escapeHtml(item.address)}</p>` : ''}
-                ${item.formats?.length ? `<div class="chips" style="margin-top:4px">${item.formats.slice(0, 3).map(f => `<span class="pill pill-soft">${escapeHtml(f)}</span>`).join('')}</div>` : ''}
-                ${item.note ? `<p class="text-sm" style="margin-top:2px">${escapeHtml(item.note)}</p>` : ''}
-                <div class="card-actions">
-                  <button class="action-btn ${saved ? 'saved' : ''}" data-save-item="${escapeHtml(item.id)}">${saved ? 'Saved' : 'Save'}</button>
-                  <button class="action-btn sky" data-lfc-for="${escapeHtml(item.title)}">Find company</button>
-                  <button class="action-btn" data-ics-item="${escapeHtml(item.id)}">Add .ics</button>
-                </div>
-                ${item.url ? `<a href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer" style="font-size:12px;font-weight:700;color:var(--sky);margin-top:4px">Official source</a>` : ''}
-              </div>
-            </article>`;
-          }).join('')}
+          ${shown.map(item => renderEventCard(item)).join('')}
         </div>
         ${remaining > 0 ? `<div style="text-align:center;margin-top:24px"><button class="btn btn-outline" id="show-more-btn">Show more (${remaining} left)</button></div>` : ''}
       ` : `
-        <div class="card" style="text-align:center;padding:40px 20px">
+        <div class="card" style="text-align:center;padding:36px 20px">
           <h3 class="tight" style="font-size:20px;font-weight:800">No listings match your current filter</h3>
           <p class="text-sm">Try switching to All week or clearing your search.</p>
           <div style="margin-top:8px"><button class="btn btn-ink btn-sm" id="reset-filters-btn">Reset filters</button></div>
         </div>
       `}
-    </div>
-  </section>
 
-  <section id="crews" class="section section-dark">
-    <div class="container">
-      <div class="section-head">
+      <div class="recovery-strip">
+        <strong>Recovery directories:</strong>
+        <a href="${SOCIAL_LINKS.omahaAA}" target="_blank" rel="noopener noreferrer">Omaha AA</a>
+        <a href="${SOCIAL_LINKS.omahaNA}" target="_blank" rel="noopener noreferrer">Eastern Nebraska NA</a>
+        <a href="${SOCIAL_LINKS.smart}" target="_blank" rel="noopener noreferrer">SMART Recovery</a>
+        <a href="${SOCIAL_LINKS.dharma}" target="_blank" rel="noopener noreferrer">Recovery Dharma</a>
+      </div>
+    </div>
+  </section>`;
+}
+
+function renderSocial() {
+  const city = getCity();
+  const subTabs = [
+    ['company', 'Looking for company'],
+    ['crews', 'Crews'],
+    ['milestones', 'Milestones']
+  ];
+
+  let body = '';
+  if (state.socialSub === 'company') {
+    body = `
+    <div class="section-head">
+      <div>
+        <p class="eyebrow eyebrow-sky">Looking for company</p>
+        <h1 class="h2" style="font-size:clamp(26px, 3.4vw, 38px)">Nobody has to go alone.</h1>
+        <p class="lead">Going to a meeting, a sober dance, or just free tonight? Post it so other sober locals in ${escapeHtml(city.short)} can join you in one tap.</p>
+      </div>
+      <button class="btn btn-sky" data-open-modal="lfc">+ Post that you are looking</button>
+    </div>
+    <div class="grid-4">
+      ${state.lfc.map(p => {
+        const joined = state.joinedLfc.has(p.id);
+        const count = p.joined + (joined ? 1 : 0);
+        const full = count >= p.size - 1 && !joined;
+        return `<article class="card lift">
+          <div class="row-gap">
+            ${avatarHtml(p.name[0], p.c, 38, '#FFFFFF')}
+            <div style="min-width:0">
+              <p style="font-size:14px;font-weight:800">${escapeHtml(p.name)}</p>
+              <p class="muted">${escapeHtml(p.badge)}</p>
+            </div>
+          </div>
+          <div>
+            <p style="font-size:12px;font-weight:800;color:var(--sky)">${escapeHtml(p.ev)}</p>
+            <p class="muted">${escapeHtml(p.when)}</p>
+          </div>
+          <p class="text-sm">${escapeHtml(p.note)}</p>
+          <div class="meta-row" style="margin-top:auto;padding-top:12px;border-top:1px solid var(--soft)">
+            <span style="font-weight:700;color:var(--ink-2)">${count + 1} of ${p.size} going</span>
+            <button class="btn btn-sm ${joined ? 'btn-ink' : full ? 'btn-soft' : 'btn-sky'}" data-join-lfc="${escapeHtml(p.id)}" ${full ? 'disabled' : ''}>${joined ? 'You are in' : full ? 'Full' : `Join ${escapeHtml(p.name)}`}</button>
+          </div>
+        </article>`;
+      }).join('')}
+    </div>`;
+  } else if (state.socialSub === 'crews') {
+    body = `
+    <div class="card" style="background:var(--ink);color:#fff;padding:24px;border-color:var(--ink)">
+      <div class="section-head" style="margin-bottom:20px">
         <div>
           <p class="eyebrow eyebrow-gold">Crews</p>
-          <h2 class="h2">Turn strangers into regulars.</h2>
+          <h1 class="h2" style="color:#fff">Turn strangers into regulars.</h1>
           <p class="lead" style="color:#C9CAD1">Small groups of up to 20 sober locals who plan recurring outings, save seats, and actually show up.</p>
         </div>
-        <button class="btn btn-gold" data-mode="app">Open Member App</button>
+        <button class="btn btn-gold" data-view="app" data-sub="people">Open Member App</button>
       </div>
       <div class="grid-4">
         ${state.crews.map(c => `<div class="card-dark">
@@ -642,27 +790,26 @@ function renderHome() {
           </div>
         </div>`).join('')}
       </div>
-    </div>
-  </section>
-
-  <section id="milestones" class="section">
-    <div class="container split">
+    </div>`;
+  } else {
+    body = `
+    <div class="split">
       <div class="stack-md">
         <div>
           <p class="eyebrow eyebrow-sun">Milestone celebrations</p>
-          <h2 class="h2">Every day counts. Celebrate together.</h2>
+          <h1 class="h2">Every day counts. Celebrate together.</h1>
           <p class="lead">Add your sober date if you want to. Choose who sees it: only you, friends, crews, or your city.</p>
         </div>
         <div class="milestone-card">
           <div class="milestone-watermark">${logoSvg(170, '#FFC93C', '#FFFFFF')}</div>
           <p class="eyebrow eyebrow-gold">Shareable milestone card</p>
-          <p class="display" style="font-size:56px;font-weight:800;margin-top:12px">1 year</p>
+          <p class="display" style="font-size:52px;font-weight:800;margin-top:10px">1 year</p>
           <p style="font-size:14px;color:#C9CAD1;margin-top:6px">Jordan, ${escapeHtml(city.short)}</p>
-          <div class="row-gap" style="margin-top:18px">
+          <div class="row-gap" style="margin-top:16px">
             ${logoSvg(22, '#FF5A2C', '#FFFFFF')}
             <span style="font-weight:800;font-style:italic">SoberOnly</span>
           </div>
-          <div class="row-gap" style="margin-top:18px">
+          <div class="row-gap" style="margin-top:16px">
             <button class="btn btn-sm" style="background:#fff;color:var(--ink)" data-toast="Share card opened for Facebook">Share to Facebook</button>
             <button class="btn btn-sm pill-glass" data-toast="Image ready for Instagram stories">Save for Instagram</button>
           </div>
@@ -689,179 +836,80 @@ function renderHome() {
           </div>`;
         }).join('')}
       </div>
-    </div>
-  </section>
+    </div>`;
+  }
 
-  <section id="submit" class="section section-white">
-    <div class="container split">
-      <div>
-        <p class="eyebrow eyebrow-mint">Community event submissions</p>
-        <h2 class="h2">Know something sober happening? Add it.</h2>
-        <p class="lead">Every submission passes our sober only guardrail review before going live. Organizers can request verification to manage their listings.</p>
-        <ol class="steps-list">
-          <li><span class="step-num" style="background:var(--ink);color:#fff">1</span><div><strong style="font-size:14px">Submit details</strong><p class="muted">Include time, venue, and an official link.</p></div></li>
-          <li><span class="step-num" style="background:var(--gold);color:var(--ink)">2</span><div><strong style="font-size:14px">Guardrail review</strong><p class="muted">Automated alcohol check plus Founder Desk approval.</p></div></li>
-          <li><span class="step-num" style="background:var(--mint);color:#fff">3</span><div><strong style="font-size:14px">Published live</strong><p class="muted">Shows up across the city feed and future apps.</p></div></li>
-        </ol>
+  return `
+  <div class="sub-nav">
+    <div class="sub-nav-inner">
+      <div class="chips-scroll">
+        ${subTabs.map(([k, l]) => `<button class="chip ${state.socialSub === k ? 'active-ink' : ''}" data-social-sub="${k}">${l}</button>`).join('')}
       </div>
-      <form id="submit-event-form" class="card card-paper" style="padding:24px;gap:14px">
-        <label class="field">Event name<input class="input" id="sub-title" required placeholder="Example: Friday Sober Bowling Night" /></label>
-        <div class="grid-2">
-          <label class="field">Date<input class="input" id="sub-date" type="date" required value="2027-01-08" /></label>
-          <label class="field">Time<input class="input" id="sub-time" type="time" required value="19:00" /></label>
-        </div>
-        <div class="grid-2">
-          <label class="field">Category
-            <select class="select" id="sub-cat">
-              <option value="social">Sober social</option>
-              <option value="activity">Activity</option>
-              <option value="meeting">Recovery meeting</option>
-              <option value="faith">Faith based</option>
-            </select>
-          </label>
-          <label class="field">Venue<input class="input" id="sub-place" required placeholder="Venue name and street" /></label>
-        </div>
-        <label class="field">Organizer link<input class="input" id="sub-url" type="url" placeholder="https://" /></label>
-        <label class="check-row"><input type="checkbox" required /> <span>This event is strictly alcohol free. No bar, no BYOB, no alcohol vendors.</span></label>
-        <label class="check-row"><input type="checkbox" id="sub-org" /> <span>I represent the organizer and want to claim this listing.</span></label>
-        <button type="submit" class="btn btn-mint btn-block">Submit for review</button>
-      </form>
-    </div>
-  </section>
-
-  <section class="section">
-    <div class="container split-even" style="align-items:center">
-      <div class="stack-md">
-        <div>
-          <p class="eyebrow eyebrow-sky">Weekly digest</p>
-          <h2 class="h2">Your sober week, in one email.</h2>
-          <p class="lead">Pick your interests and preferred day. Powered by Supabase Edge Functions and Resend.</p>
-        </div>
-        <div class="chips">
-          ${DIGEST_INTERESTS.filter(i => state.faithEnabled || i !== 'Faith').map(i =>
-            `<button class="chip ${state.digestInterests.has(i) ? 'active-sky' : ''}" data-digest-int="${i}">${i}</button>`
-          ).join('')}
-        </div>
-        <form id="digest-form" class="row-gap" style="align-items:stretch">
-          <select class="select" id="digest-day" style="max-width:170px">
-            ${['Sunday morning', 'Thursday evening', 'Friday noon'].map(d => `<option ${state.digestDay === d ? 'selected' : ''}>${d}</option>`).join('')}
-          </select>
-          <input class="input" id="digest-email" type="email" required placeholder="you@example.com" style="flex:1;min-width:170px" />
-          <button type="submit" class="btn btn-ink">Subscribe</button>
-        </form>
-      </div>
-      <div class="digest-preview">
-        <div class="meta-row" style="padding:12px 18px;border-bottom:1px solid var(--line);color:var(--ink-3)">
-          <span>From: SoberOnly</span>
-          <span>${escapeHtml(state.digestDay)}</span>
-        </div>
-        <div style="padding:20px" class="stack-md">
-          <div class="row-gap">${logoSvg(24, '#FF5A2C', '#121318')}<strong style="font-style:italic">SoberOnly</strong></div>
-          <h3 class="tight" style="font-size:22px;font-weight:800">Your ${escapeHtml(city.short)} week</h3>
-          <div class="digest-stats">
-            <div class="digest-stat" style="background:var(--sun-soft)"><strong style="color:var(--sun-dark)">14</strong><span>new plans</span></div>
-            <div class="digest-stat" style="background:var(--sky-soft)"><strong style="color:var(--sky-dark)">6</strong><span>friends out</span></div>
-            <div class="digest-stat" style="background:var(--mint-soft)"><strong style="color:var(--mint)">3</strong><span>milestones</span></div>
-          </div>
-          <div class="stack-sm">
-            ${(() => {
-              const pool = [
-                { k: 'Nightlife', t: 'NYE Soul Orbit', s: '4 friends going, Thu 7:30 PM' },
-                { k: 'Coffee', t: 'Sunday Espresso & Mocktails', s: 'Maya and 14 others, Sun 11 AM' },
-                { k: 'Outdoors', t: 'First Day Hike', s: 'Mahoney State Park, Fri 1 PM' },
-                { k: 'Games', t: 'Game Night Regulars', s: 'Crew outing, Thu 7 PM' },
-                { k: 'Fitness', t: 'Saturday Sober Pickleball', s: '12 going, Sat 10:30 AM' },
-                { k: 'Music', t: 'Sober Concert Squad', s: 'Jan 9 show, 5 seats left' },
-                { k: 'Meetings', t: 'Saturday Candlelight', s: 'Home group, 3 looking for company' },
-                { k: 'Faith', t: 'Celebrate Recovery Night', s: 'Thu 7 PM, 22 going' }
-              ];
-              const picks = pool.filter(p => state.digestInterests.has(p.k)).slice(0, 3);
-              return (picks.length ? picks : pool.slice(0, 2)).map(p => `<div class="meta-row" style="padding:10px 12px;border:1px solid var(--line);border-radius:12px"><div style="min-width:0"><strong style="font-size:13px;display:block" class="truncate">${escapeHtml(p.t)}</strong><span class="muted">${escapeHtml(p.s)}</span></div><span class="pill pill-sky">${escapeHtml(p.k)}</span></div>`).join('');
-            })()}
-            <div class="row-gap" style="padding:11px 12px;border-radius:12px;background:var(--sun-soft)">
-              ${logoSvg(20, '#FF5A2C', '#121318')}
-              <span style="font-size:12px;color:var(--ink)"><strong>Jordan</strong> celebrates 1 year tomorrow. Send a cheer.</span>
-            </div>
-          </div>
-        </div>
+      <div class="row-gap">
+        <button class="btn btn-sky btn-sm" data-open-modal="lfc">+ Looking for company</button>
       </div>
     </div>
-  </section>
+  </div>
+  <section class="section" style="padding-top:28px">
+    <div class="container">${body}</div>
+  </section>`;
+}
 
-  <section class="section section-white">
-    <div class="container">
-      <div class="section-head">
+function renderCities() {
+  const city = getCity();
+  return `
+  <section class="section" style="padding-top:28px">
+    <div class="container stack-md">
+      <div class="section-head" style="margin-bottom:4px">
         <div>
           <p class="eyebrow eyebrow-sun">Started in Omaha. Expanding nationwide.</p>
-          <h2 class="h2">Your city, or the next one you visit.</h2>
+          <h1 class="h2" style="font-size:clamp(26px, 3.4vw, 38px)">Your city, or the next one you visit.</h1>
           <p class="lead">Every city runs its own AA, NA, and strictly sober event feeds inside Supabase. New hubs unlock as requests hit ${state.citiesData.goalRequests}.</p>
         </div>
-        <button class="btn btn-ink" data-fb-open="City request">Request your city</button>
-      </div>
-      <div class="grid-hubs" style="margin-bottom:28px">
-        ${state.citiesData.liveHubs.map(h => `<button class="hub-btn ${h.slug === city.slug ? 'active' : ''}" data-pick-city="${h.slug}">
-          <strong style="font-size:14px">${escapeHtml(h.short)}</strong>
-          <small>${h.slug === 'omaha-ne' ? `${state.meetings.length}+ plans` : `${h.plans} plans`}</small>
-        </button>`).join('')}
-      </div>
-      <p class="eyebrow" style="color:var(--ink-3);margin-bottom:12px">Launching next</p>
-      <div class="grid-3">
-        ${state.citiesData.launchingNext.map(n => {
-          const voted = Boolean(state.votes[n.slug]);
-          const count = n.votes + (voted ? 1 : 0);
-          const pct = Math.min(100, Math.round((count / state.citiesData.goalRequests) * 100));
-          return `<div class="card">
-            <div class="row-between">
-              <strong style="font-size:15px">${escapeHtml(n.name)}</strong>
-              <button class="btn btn-sm ${voted ? 'btn-mint' : 'btn-ink'}" data-vote-city="${escapeHtml(n.slug)}">${voted ? 'Requested' : 'Request'}</button>
-            </div>
-            <div class="progress"><span style="width:${pct}%"></span></div>
-            <p class="muted">${count} of ${state.citiesData.goalRequests} requests to launch</p>
-          </div>`;
-        }).join('')}
-      </div>
-    </div>
-  </section>
-
-  <section class="section">
-    <div class="container">
-      <div class="section-head">
-        <div>
-          <p class="eyebrow eyebrow-sky">Facebook community</p>
-          <h2 class="h2">Join the conversation.</h2>
+        <div class="row-gap">
+          <button class="btn btn-outline btn-sm" data-use-location>Use my location</button>
+          <button class="btn btn-ink btn-sm" data-fb-open="City request">Request your city</button>
         </div>
-        <a href="${SOCIAL_LINKS.facebook}" target="_blank" rel="noopener noreferrer" class="btn btn-sky">Follow SoberOnly</a>
       </div>
-      <div class="grid-3">
-        ${SEED_FB_POSTS.map(p => `<article class="card lift">
-          <div class="row-gap">
-            <span class="avatar" style="width:36px;height:36px;background:var(--ink)">${logoSvg(22, '#FF5A2C', '#FFFFFF')}</span>
-            <div><strong style="font-size:14px">SoberOnly</strong><p class="muted">${escapeHtml(p.when)}, Facebook</p></div>
-          </div>
-          <h3 class="tight" style="font-size:16px;font-weight:800">${escapeHtml(p.title)}</h3>
-          <p class="text-sm">${escapeHtml(p.body)}</p>
-          <div class="meta-row" style="margin-top:auto;padding-top:10px;border-top:1px solid var(--soft)">
-            <span class="muted">${p.likes} likes, ${p.comments} comments</span>
-            <a href="${SOCIAL_LINKS.facebook}" target="_blank" rel="noopener noreferrer" style="font-weight:700;color:var(--sky)">View post</a>
-          </div>
-        </article>`).join('')}
-      </div>
-    </div>
-  </section>
 
-  <section id="download" class="section section-dark">
-    <div class="container split-even" style="align-items:center">
-      <div class="stack-md">
-        <p class="eyebrow eyebrow-gold">SoberOnly for iPhone and Android</p>
-        <h2 class="h2">Plans in your pocket.</h2>
-        <p class="lead" style="color:#C9CAD1">Once the native apps launch, visitors on iPhone, Android, and desktop automatically see the right download right here.</p>
-        ${renderDownloadBlock()}
+      <div class="card" style="${state.visiting ? 'background:var(--sky);color:#fff;border-color:var(--sky)' : ''}">
+        <div class="row-between">
+          <div style="max-width:600px">
+            <p class="eyebrow" style="color:${state.visiting ? 'var(--gold)' : 'var(--sky)'}">Visiting broadcast</p>
+            <h2 class="tight" style="font-size:20px;font-weight:800;margin-top:4px">${state.visiting ? `Sober locals in ${escapeHtml(city.short)} know you are visiting` : `Visiting ${escapeHtml(city.short)} soon?`}</h2>
+            <p style="font-size:13px;margin-top:4px;color:${state.visiting ? 'rgba(255,255,255,0.88)' : 'var(--ink-2)'}">Let locals and city hosts know you are in town for coffee, a meeting, or a hangout. No GPS tracking.</p>
+          </div>
+          <input type="checkbox" class="switch" id="visiting-toggle" ${state.visiting ? 'checked' : ''} />
+        </div>
       </div>
-      <div class="grid-2-always">
-        <div class="card-dark"><strong>Push alerts</strong><p style="font-size:12px;color:#C9CAD1">Friends free tonight, joins, crew outings</p></div>
-        <div class="card-dark"><strong>Widgets</strong><p style="font-size:12px;color:#C9CAD1">Tonight near you on your home screen</p></div>
-        <div class="card-dark"><strong>Passkeys</strong><p style="font-size:12px;color:#C9CAD1">Face ID and fingerprint sign in</p></div>
-        <div class="card-dark"><strong>Offline plans</strong><p style="font-size:12px;color:#C9CAD1">Saved meetings ready with no signal</p></div>
+
+      <div>
+        <p class="eyebrow" style="color:var(--ink-3);margin-bottom:10px">Live hubs (${state.citiesData.liveHubs.length})</p>
+        <div class="grid-hubs">
+          ${state.citiesData.liveHubs.map(h => `<button class="hub-btn ${h.slug === city.slug ? 'active' : ''}" data-pick-city="${h.slug}">
+            <strong style="font-size:14px">${escapeHtml(h.short)}</strong>
+            <small>${h.slug === 'omaha-ne' ? `${state.meetings.length}+ plans` : `${h.plans} plans`}</small>
+          </button>`).join('')}
+        </div>
+      </div>
+
+      <div>
+        <p class="eyebrow" style="color:var(--ink-3);margin-bottom:10px">Launching next (goal ${state.citiesData.goalRequests})</p>
+        <div class="grid-3">
+          ${state.citiesData.launchingNext.map(n => {
+            const voted = Boolean(state.votes[n.slug]);
+            const count = n.votes + (voted ? 1 : 0);
+            const pct = Math.min(100, Math.round((count / state.citiesData.goalRequests) * 100));
+            return `<div class="card">
+              <div class="row-between">
+                <strong style="font-size:15px">${escapeHtml(n.name)}</strong>
+                <button class="btn btn-sm ${voted ? 'btn-mint' : 'btn-ink'}" data-vote-city="${escapeHtml(n.slug)}">${voted ? 'Requested' : 'Request'}</button>
+              </div>
+              <div class="progress"><span style="width:${pct}%"></span></div>
+              <p class="muted">${count} of ${state.citiesData.goalRequests} requests to launch</p>
+            </div>`;
+          }).join('')}
+        </div>
       </div>
     </div>
   </section>`;
@@ -890,9 +938,9 @@ function renderMemberApp() {
   const city = getCity();
   const openCount = state.pendingSubmissions.length + state.inbox.filter(i => !i.done).length;
   const subTabs = [
-    ['people', 'People & Messages'],
+    ['people', 'People & Chat'],
     ['calendar', 'My Calendar'],
-    ['travel', 'Travel & Visiting'],
+    ['contribute', 'Submit & Digest'],
     ['founder', `Founder Desk (${openCount})`]
   ];
 
@@ -1016,7 +1064,7 @@ function renderMemberApp() {
       <div class="stack-sm">
         <div class="row-between">
           <h2 class="tight" style="font-size:24px;font-weight:800">My Calendar (${savedEvents.length})</h2>
-          <button class="btn btn-outline btn-sm" data-mode="home">+ Add plans</button>
+          <button class="btn btn-outline btn-sm" data-view="explore">+ Add plans</button>
         </div>
         ${savedEvents.length ? savedEvents.map(ev => {
           const rep = state.weeklyIds.has(ev.id);
@@ -1036,26 +1084,122 @@ function renderMemberApp() {
         }).join('') : `<div class="card"><p class="text-sm">No saved plans yet. Tap Save on any event or meeting to add it here.</p></div>`}
       </div>
     </div>`;
-  } else if (state.appSub === 'travel') {
-    body = `<div class="stack-md">
-      <div class="card" style="${state.visiting ? 'background:var(--sky);color:#fff;border-color:var(--sky)' : ''}">
-        <div class="row-between">
-          <div style="max-width:600px">
-            <p class="eyebrow" style="color:${state.visiting ? 'var(--gold)' : 'var(--sky)'}">Visiting broadcast</p>
-            <h2 class="tight" style="font-size:24px;font-weight:800;margin-top:4px">${state.visiting ? `Sober locals in ${escapeHtml(city.short)} know you are visiting` : `Visiting ${escapeHtml(city.short)} soon?`}</h2>
-            <p style="font-size:13px;margin-top:6px;color:${state.visiting ? 'rgba(255,255,255,0.88)' : 'var(--ink-2)'}">Let locals and city hosts know you are in town for coffee, a meeting, or a hangout. No GPS tracking.</p>
+  } else if (state.appSub === 'contribute') {
+    body = `<div class="stack-md" style="gap:32px">
+      <div class="split" id="submit-section">
+        <div>
+          <p class="eyebrow eyebrow-mint">Community event submissions</p>
+          <h2 class="h2">Know something sober happening? Add it.</h2>
+          <p class="lead">Every submission passes our sober only guardrail review before going live. Organizers can request verification to manage their listings.</p>
+          <ol class="steps-list">
+            <li><span class="step-num" style="background:var(--ink);color:#fff">1</span><div><strong style="font-size:14px">Submit details</strong><p class="muted">Include time, venue, and an official link.</p></div></li>
+            <li><span class="step-num" style="background:var(--gold);color:var(--ink)">2</span><div><strong style="font-size:14px">Guardrail review</strong><p class="muted">Automated alcohol check plus Founder Desk approval.</p></div></li>
+            <li><span class="step-num" style="background:var(--mint);color:#fff">3</span><div><strong style="font-size:14px">Published live</strong><p class="muted">Shows up across the city feed and future apps.</p></div></li>
+          </ol>
+        </div>
+        <form id="submit-event-form" class="card" style="padding:22px;gap:14px">
+          <label class="field">Event name<input class="input" id="sub-title" required placeholder="Example: Friday Sober Bowling Night" /></label>
+          <div class="grid-2">
+            <label class="field">Date<input class="input" id="sub-date" type="date" required value="2027-01-08" /></label>
+            <label class="field">Time<input class="input" id="sub-time" type="time" required value="19:00" /></label>
           </div>
-          <input type="checkbox" class="switch" id="visiting-toggle" ${state.visiting ? 'checked' : ''} />
+          <div class="grid-2">
+            <label class="field">Category
+              <select class="select" id="sub-cat">
+                <option value="social">Sober social</option>
+                <option value="activity">Activity</option>
+                <option value="meeting">Recovery meeting</option>
+                <option value="faith">Faith based</option>
+              </select>
+            </label>
+            <label class="field">Venue<input class="input" id="sub-place" required placeholder="Venue name and street" /></label>
+          </div>
+          <label class="field">Organizer link<input class="input" id="sub-url" type="url" placeholder="https://" /></label>
+          <label class="check-row"><input type="checkbox" required /> <span>This event is strictly alcohol free. No bar, no BYOB, no alcohol vendors.</span></label>
+          <label class="check-row"><input type="checkbox" id="sub-org" /> <span>I represent the organizer and want to claim this listing.</span></label>
+          <button type="submit" class="btn btn-mint btn-block">Submit for review</button>
+        </form>
+      </div>
+
+      <div class="split-even" id="digest-section" style="align-items:center;padding-top:24px;border-top:1px solid var(--line)">
+        <div class="stack-md">
+          <div>
+            <p class="eyebrow eyebrow-sky">Weekly digest</p>
+            <h2 class="h2">Your sober week, in one email.</h2>
+            <p class="lead">Pick your interests and preferred day. Powered by Supabase Edge Functions and Resend.</p>
+          </div>
+          <div class="chips">
+            ${DIGEST_INTERESTS.filter(i => state.faithEnabled || i !== 'Faith').map(i =>
+              `<button class="chip ${state.digestInterests.has(i) ? 'active-sky' : ''}" data-digest-int="${i}">${i}</button>`
+            ).join('')}
+          </div>
+          <form id="digest-form" class="row-gap" style="align-items:stretch">
+            <select class="select" id="digest-day" style="max-width:170px">
+              ${['Sunday morning', 'Thursday evening', 'Friday noon'].map(d => `<option ${state.digestDay === d ? 'selected' : ''}>${d}</option>`).join('')}
+            </select>
+            <input class="input" id="digest-email" type="email" required placeholder="you@example.com" style="flex:1;min-width:170px" />
+            <button type="submit" class="btn btn-ink">Subscribe</button>
+          </form>
+        </div>
+        <div class="digest-preview">
+          <div class="meta-row" style="padding:12px 18px;border-bottom:1px solid var(--line);color:var(--ink-3)">
+            <span>From: SoberOnly</span>
+            <span>${escapeHtml(state.digestDay)}</span>
+          </div>
+          <div style="padding:20px" class="stack-md">
+            <div class="row-gap">${logoSvg(24, '#FF5A2C', '#121318')}<strong style="font-style:italic">SoberOnly</strong></div>
+            <h3 class="tight" style="font-size:22px;font-weight:800">Your ${escapeHtml(city.short)} week</h3>
+            <div class="digest-stats">
+              <div class="digest-stat" style="background:var(--sun-soft)"><strong style="color:var(--sun-dark)">14</strong><span>new plans</span></div>
+              <div class="digest-stat" style="background:var(--sky-soft)"><strong style="color:var(--sky-dark)">6</strong><span>friends out</span></div>
+              <div class="digest-stat" style="background:var(--mint-soft)"><strong style="color:var(--mint)">3</strong><span>milestones</span></div>
+            </div>
+            <div class="stack-sm">
+              ${(() => {
+                const pool = [
+                  { k: 'Nightlife', t: 'NYE Soul Orbit', s: '4 friends going, Thu 7:30 PM' },
+                  { k: 'Coffee', t: 'Sunday Espresso & Mocktails', s: 'Maya and 14 others, Sun 11 AM' },
+                  { k: 'Outdoors', t: 'First Day Hike', s: 'Mahoney State Park, Fri 1 PM' },
+                  { k: 'Games', t: 'Game Night Regulars', s: 'Crew outing, Thu 7 PM' },
+                  { k: 'Fitness', t: 'Saturday Sober Pickleball', s: '12 going, Sat 10:30 AM' },
+                  { k: 'Music', t: 'Sober Concert Squad', s: 'Jan 9 show, 5 seats left' },
+                  { k: 'Meetings', t: 'Saturday Candlelight', s: 'Home group, 3 looking for company' },
+                  { k: 'Faith', t: 'Celebrate Recovery Night', s: 'Thu 7 PM, 22 going' }
+                ];
+                const picks = pool.filter(p => state.digestInterests.has(p.k)).slice(0, 3);
+                return (picks.length ? picks : pool.slice(0, 2)).map(p => `<div class="meta-row" style="padding:10px 12px;border:1px solid var(--line);border-radius:12px"><div style="min-width:0"><strong style="font-size:13px;display:block" class="truncate">${escapeHtml(p.t)}</strong><span class="muted">${escapeHtml(p.s)}</span></div><span class="pill pill-sky">${escapeHtml(p.k)}</span></div>`).join('');
+              })()}
+              <div class="row-gap" style="padding:11px 12px;border-radius:12px;background:var(--sun-soft)">
+                ${logoSvg(20, '#FF5A2C', '#121318')}
+                <span style="font-size:12px;color:var(--ink)"><strong>Jordan</strong> celebrates 1 year tomorrow. Send a cheer.</span>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
-      <div class="grid-3">
-        ${state.citiesData.liveHubs.map(h => {
-          const active = h.slug === city.slug;
-          return `<button class="hub-btn ${active ? 'active' : ''}" data-pick-city="${h.slug}" style="padding:18px">
-            <div class="row-between"><strong>${escapeHtml(h.name)}</strong><span class="pill ${active ? 'pill-gold' : 'pill-sky'}">${active ? 'Active' : 'Open'}</span></div>
-            <small>${h.plans} sober plans, ${h.freeTonight} free tonight</small>
-          </button>`;
-        }).join('')}
+
+      <div style="padding-top:24px;border-top:1px solid var(--line)">
+        <div class="section-head-inline">
+          <div>
+            <p class="eyebrow eyebrow-sky">Facebook community</p>
+            <h2 class="h2-sm">Join the conversation.</h2>
+          </div>
+          <a href="${SOCIAL_LINKS.facebook}" target="_blank" rel="noopener noreferrer" class="btn btn-sky btn-sm">Follow SoberOnly</a>
+        </div>
+        <div class="grid-3">
+          ${SEED_FB_POSTS.map(p => `<article class="card lift">
+            <div class="row-gap">
+              <span class="avatar" style="width:36px;height:36px;background:var(--ink)">${logoSvg(22, '#FF5A2C', '#FFFFFF')}</span>
+              <div><strong style="font-size:14px">SoberOnly</strong><p class="muted">${escapeHtml(p.when)}, Facebook</p></div>
+            </div>
+            <h3 class="tight" style="font-size:16px;font-weight:800">${escapeHtml(p.title)}</h3>
+            <p class="text-sm">${escapeHtml(p.body)}</p>
+            <div class="meta-row" style="margin-top:auto;padding-top:10px;border-top:1px solid var(--soft)">
+              <span class="muted">${p.likes} likes, ${p.comments} comments</span>
+              <a href="${SOCIAL_LINKS.facebook}" target="_blank" rel="noopener noreferrer" style="font-weight:700;color:var(--sky)">View post</a>
+            </div>
+          </article>`).join('')}
+        </div>
       </div>
     </div>`;
   } else {
@@ -1081,7 +1225,7 @@ function renderMemberApp() {
               <button class="btn btn-mint btn-sm" data-approve-sub="${escapeHtml(sub.id)}">Approve &amp; publish</button>
               <button class="btn btn-outline btn-sm" data-decline-sub="${escapeHtml(sub.id)}">Decline</button>
             </div>
-          </div>`).join('') : `<div class="card"><p class="muted">No pending submissions. Submit one from the home page to test this queue.</p></div>`}
+          </div>`).join('') : `<div class="card"><p class="muted">No pending submissions. Submit one from Submit &amp; Digest to test this queue.</p></div>`}
 
           <div class="card">
             <div class="meta-row"><span class="pill pill-sky">Organizer claim</span><span class="muted">${state.orgVerified ? 'Verified' : 'Waiting'}</span></div>
@@ -1134,16 +1278,16 @@ function renderFooter() {
   return `<footer class="site-footer">
     <div class="container footer-grid">
       <div class="footer-col footer-brand">
-        <div class="row-gap">${logoSvg(26, '#FF5A2C', '#121318')}<strong style="font-style:italic;font-size:18px;margin:0">SoberOnly</strong></div>
+        <div class="row-gap">${logoSvg(24, '#FF5A2C', '#121318')}<strong style="font-style:italic;font-size:18px;margin:0">SoberOnly</strong></div>
         <p class="text-sm" style="max-width:280px">The strictly sober social network. Started in Omaha, expanding nationwide.</p>
         <a href="mailto:${SOCIAL_LINKS.email}" class="muted">${SOCIAL_LINKS.email}</a>
       </div>
       <div class="footer-col">
         <strong>Explore</strong>
-        <a href="#tonight" data-mode="home">Tonight</a>
-        <a href="#company" data-mode="home">Looking for company</a>
-        <a href="#crews" data-mode="home">Crews</a>
-        <a href="#submit" data-mode="home">Submit an event</a>
+        <button data-view="explore">Schedule &amp; meetings</button>
+        <button data-view="social" data-sub="company">Looking for company</button>
+        <button data-view="social" data-sub="crews">Crews</button>
+        <button data-view="app" data-sub="contribute">Submit an event</button>
       </div>
       <div class="footer-col">
         <strong>Meetings</strong>
@@ -1162,8 +1306,88 @@ function renderFooter() {
       </div>
     </div>
     <div class="footer-bottom">SoberOnly, 18+, strictly alcohol free. Powered by Supabase and Resend.</div>
-  </footer>
-  <button class="btn btn-ink fab-feedback" data-fb-open="Feedback">Feedback</button>`;
+  </footer>`;
+}
+
+function renderBottomNav() {
+  const tabs = [
+    ['home', 'Home', '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>'],
+    ['explore', 'Explore', '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>'],
+    ['social', 'Social', '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>'],
+    ['cities', 'Cities', '<path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="3"/>'],
+    ['app', 'App', '<rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/>']
+  ];
+  return `<nav class="bottom-nav" aria-label="Mobile navigation">
+    ${tabs.map(([key, label, path]) => `
+      <button data-view="${key}" class="${state.view === key ? 'active' : ''}" aria-current="${state.view === key ? 'page' : 'false'}">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>
+        <span>${label}</span>
+      </button>
+    `).join('')}
+  </nav>`;
+}
+
+function renderDrawer() {
+  if (!state.drawerOpen) return '';
+  const displayName = state.profile?.display_name || (state.user?.email ? state.user.email.split('@')[0] : 'Member');
+  const openCount = state.pendingSubmissions.length + state.inbox.filter(i => !i.done).length;
+  return `<div class="drawer-backdrop" data-close-drawer-backdrop>
+    <aside class="drawer-panel" role="dialog" aria-modal="true" aria-label="Menu">
+      <div class="drawer-head">
+        <div class="row-gap">${logoSvg(24, '#FF5A2C', '#121318')}<strong style="font-style:italic;font-size:18px">SoberOnly</strong></div>
+        <button class="icon-close" data-close-drawer aria-label="Close menu">×</button>
+      </div>
+      <div class="drawer-body">
+        <div class="drawer-group">
+          <p class="drawer-group-label">Account</p>
+          ${state.user ? `
+            <div class="card card-paper" style="padding:12px;gap:8px;margin:0 4px 6px">
+              <strong style="font-size:14px">${escapeHtml(displayName)}</strong>
+              <span class="muted truncate">${escapeHtml(state.user.email || '')}</span>
+              <div class="row-gap" style="margin-top:4px">
+                <button class="btn btn-sm btn-ink" data-view="app" data-sub="calendar">My Calendar</button>
+                <button class="btn btn-sm btn-outline" data-signout>Sign out</button>
+              </div>
+            </div>
+          ` : `
+            <div class="grid-2-always" style="padding:0 4px">
+              <button class="btn btn-outline btn-sm" data-drawer-auth="login">Sign in</button>
+              <button class="btn btn-ink btn-sm" data-drawer-auth="join">Join free</button>
+            </div>
+          `}
+        </div>
+
+        <div class="drawer-group">
+          <p class="drawer-group-label">Navigate</p>
+          <button class="drawer-item ${state.view === 'home' ? 'active' : ''}" data-view="home"><span>Home</span></button>
+          <button class="drawer-item ${state.view === 'explore' ? 'active' : ''}" data-view="explore"><span>Explore schedule</span></button>
+          <button class="drawer-item ${state.view === 'social' && state.socialSub === 'company' ? 'active' : ''}" data-view="social" data-sub="company"><span>Looking for company</span></button>
+          <button class="drawer-item ${state.view === 'social' && state.socialSub === 'crews' ? 'active' : ''}" data-view="social" data-sub="crews"><span>Crews</span></button>
+          <button class="drawer-item ${state.view === 'social' && state.socialSub === 'milestones' ? 'active' : ''}" data-view="social" data-sub="milestones"><span>Milestones</span></button>
+          <button class="drawer-item ${state.view === 'cities' ? 'active' : ''}" data-view="cities"><span>Cities</span><span class="pill pill-soft">${state.citiesData.liveHubs.length} live</span></button>
+        </div>
+
+        <div class="drawer-group">
+          <p class="drawer-group-label">Shortcuts</p>
+          <button class="drawer-item" data-view="app" data-sub="contribute"><span>Submit an event</span></button>
+          <button class="drawer-item" data-view="app" data-sub="contribute" data-scroll="digest-section"><span>Weekly digest</span></button>
+          <button class="drawer-item" data-view="app" data-sub="people"><span>People &amp; Chat</span></button>
+          <button class="drawer-item" data-view="app" data-sub="founder"><span>Founder Desk</span><span class="pill pill-amber">${openCount}</span></button>
+          <button class="drawer-item" data-go-download><span>Mobile apps beta</span></button>
+          <a class="drawer-item" href="${SOCIAL_LINKS.facebook}" target="_blank" rel="noopener noreferrer"><span>Facebook community</span></a>
+        </div>
+
+        <div class="drawer-group">
+          <p class="drawer-group-label">Support</p>
+          <button class="drawer-item" data-drawer-fb="Feedback"><span>Send feedback</span></button>
+          <button class="drawer-item" data-drawer-fb="Bug report"><span>Report a bug</span></button>
+          <button class="drawer-item" data-drawer-fb="City request"><span>Request a city</span></button>
+          <button class="drawer-item" data-drawer-legal="privacy"><span>Privacy</span></button>
+          <button class="drawer-item" data-drawer-legal="guidelines"><span>Community guidelines</span></button>
+        </div>
+      </div>
+    </aside>
+  </div>`;
 }
 
 function renderModal() {
@@ -1183,7 +1407,7 @@ function renderModal() {
         <div class="modal-body">
           <div class="row-gap">
             <input class="input input-paper" id="city-search-input" type="search" value="${escapeHtml(state.citySearch)}" placeholder="Search any U.S. city" style="flex:1" />
-            <button class="btn btn-ink" id="use-location-btn">Use my location</button>
+            <button class="btn btn-ink" data-use-location>Use my location</button>
           </div>
           <p class="eyebrow" style="color:var(--ink-3)">Live hubs</p>
           <div class="grid-2">
@@ -1327,13 +1551,22 @@ function render() {
   const activeSearch = document.activeElement?.id;
   const searchCursor = document.activeElement?.selectionStart;
 
+  let mainHtml = '';
+  if (state.view === 'home') mainHtml = renderHome();
+  else if (state.view === 'explore') mainHtml = renderExplore();
+  else if (state.view === 'social') mainHtml = renderSocial();
+  else if (state.view === 'cities') mainHtml = renderCities();
+  else mainHtml = renderMemberApp();
+
   root.innerHTML = `
     ${renderBanner()}
     ${renderHeader()}
     <main>
-      ${state.mode === 'home' ? renderHome() : renderMemberApp()}
+      ${mainHtml}
     </main>
     ${renderFooter()}
+    ${renderBottomNav()}
+    ${renderDrawer()}
     ${renderModal()}
     <div id="so-toast" class="toast" role="status" aria-live="polite"><span class="toast-dot"></span><span id="so-toast-msg"></span></div>
   `;
@@ -1355,15 +1588,22 @@ function bindEvents() {
   };
 
   on('[data-dismiss-banner]', 'click', () => { state.bannerDismissed = true; render(); });
-  on('[data-mode]', 'click', e => {
-    const mode = e.currentTarget.dataset.mode;
-    const isAnchor = e.currentTarget.tagName === 'A';
-    if (state.mode !== mode) {
-      state.mode = mode;
-      render();
-      if (!isAnchor) window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
+  on('[data-view]', 'click', e => {
+    const view = e.currentTarget.dataset.view;
+    const sub = e.currentTarget.dataset.sub || null;
+    const scrollTarget = e.currentTarget.dataset.scroll || null;
+    setView(view, sub, scrollTarget);
   });
+  on('[data-go-download]', 'click', () => setView('home', null, 'download'));
+  on('[data-social-sub]', 'click', e => { state.socialSub = e.currentTarget.dataset.socialSub; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+
+  on('[data-toggle-drawer]', 'click', () => { state.drawerOpen = !state.drawerOpen; render(); });
+  on('[data-close-drawer]', 'click', () => { state.drawerOpen = false; render(); });
+  on('[data-close-drawer-backdrop]', 'click', e => { if (e.target === e.currentTarget) { state.drawerOpen = false; render(); } });
+  on('[data-drawer-auth]', 'click', e => { state.drawerOpen = false; state.authTab = e.currentTarget.dataset.drawerAuth; state.modal = 'auth'; render(); });
+  on('[data-drawer-fb]', 'click', e => { state.drawerOpen = false; state.fbType = e.currentTarget.dataset.drawerFb; state.modal = 'fb'; render(); });
+  on('[data-drawer-legal]', 'click', e => { state.drawerOpen = false; state.legalTab = e.currentTarget.dataset.drawerLegal; state.modal = 'legal'; render(); });
+
   on('[data-open-modal]', 'click', e => {
     state.modal = e.currentTarget.dataset.openModal;
     state.lfcPresetEvent = '';
@@ -1409,8 +1649,7 @@ function bindEvents() {
   if (searchEl) searchEl.addEventListener('input', e => { state.search = e.target.value; state.limit = 12; render(); });
   const citySearchEl = document.getElementById('city-search-input');
   if (citySearchEl) citySearchEl.addEventListener('input', e => { state.citySearch = e.target.value; render(); });
-  const locBtn = document.getElementById('use-location-btn');
-  if (locBtn) locBtn.addEventListener('click', () => {
+  on('[data-use-location]', 'click', () => {
     if (!navigator.geolocation) return showToast('Location is not available in this browser');
     navigator.geolocation.getCurrentPosition(pos => {
       const nearest = nearestHub(pos.coords.latitude, pos.coords.longitude, state.citiesData.liveHubs);
@@ -1619,7 +1858,8 @@ function bindEvents() {
     state.user = data.user;
     state.modal = null;
     await hydrateMember();
-    state.mode = 'app';
+    state.view = 'app';
+    state.appSub = 'people';
     render();
     showToast('Signed in to SoberOnly.');
   });
@@ -1630,7 +1870,8 @@ function bindEvents() {
     state.user = null;
     state.membership = null;
     state.profile = null;
-    state.mode = 'home';
+    state.drawerOpen = false;
+    state.view = 'home';
     render();
     showToast('Signed out.');
   });
@@ -1770,8 +2011,9 @@ async function init() {
   });
 
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && state.modal) {
+    if (e.key === 'Escape' && (state.modal || state.drawerOpen)) {
       state.modal = null;
+      state.drawerOpen = false;
       render();
     }
   });
