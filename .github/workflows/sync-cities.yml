@@ -1,0 +1,40 @@
+name: Daily Multi-City Sober Sync
+
+on:
+  schedule:
+    - cron: "0 9 * * *"
+  workflow_dispatch:
+    inputs:
+      city:
+        description: "Optional city slug (example: omaha-ne)"
+        required: false
+        default: ""
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - name: Install dependencies
+        run: npm ci
+      - name: Verify sober guardrails
+        run: npm run test:guardrails
+      - name: Run multi-city sync
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          AI_CLASSIFIER_API_KEY: ${{ secrets.AI_CLASSIFIER_API_KEY }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          ALERT_EMAIL: soberonlyapp@gmail.com
+        run: |
+          if [ -n "${{ github.event.inputs.city }}" ]; then
+            node automation/sync-cities.mjs --city=${{ github.event.inputs.city }}
+          else
+            node automation/sync-cities.mjs
+          fi

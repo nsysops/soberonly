@@ -1,0 +1,21 @@
+{
+  "name": "SoberOnly",
+  "short_name": "SoberOnly",
+  "description": "The strictly sober social network. Find sober plans, people to go with, crews, and verified AA and NA meetings.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#F7F5F0",
+  "theme_color": "#FF5A2C",
+  "icons": [
+    {
+      "src": "./192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "./512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
