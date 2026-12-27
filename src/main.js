@@ -339,10 +339,16 @@ function catPillClass(cat) {
   return 'pill-sun';
 }
 
+function isFounder() {
+  return Boolean(state.user && state.membership?.is_active && state.membership?.founder);
+}
+
 function setView(view, sub = null, scrollTarget = null) {
   state.view = view;
   if (sub && view === 'social') state.socialSub = sub;
-  if (sub && view === 'app') state.appSub = sub;
+  if (sub && view === 'app') {
+    state.appSub = (sub === 'founder' && !isFounder()) ? 'people' : sub;
+  }
   state.drawerOpen = false;
   render();
   if (scrollTarget) {
@@ -926,13 +932,15 @@ function renderDownloadBlock() {
 
 function renderMemberApp() {
   const city = getCity();
+  const founder = isFounder();
+  if (state.appSub === 'founder' && !founder) state.appSub = 'people';
   const openCount = state.pendingSubmissions.length + state.inbox.filter(i => !i.done).length;
   const subTabs = [
     ['people', 'People & Chat'],
     ['calendar', 'My Calendar'],
-    ['contribute', 'Submit & Digest'],
-    ['founder', `Founder Desk (${openCount})`]
+    ['contribute', 'Submit & Digest']
   ];
+  if (founder) subTabs.push(['founder', `Founder Desk (${openCount})`]);
 
   let body = '';
   if (state.appSub === 'people') {
@@ -1083,7 +1091,7 @@ function renderMemberApp() {
           <p class="lead">Every submission passes our sober only guardrail review before going live. Organizers can request verification to manage their listings.</p>
           <ol class="steps-list">
             <li><span class="step-num" style="background:var(--ink);color:#fff">1</span><div><strong style="font-size:14px">Submit details</strong><p class="muted">Include time, venue, and an official link.</p></div></li>
-            <li><span class="step-num" style="background:var(--gold);color:var(--ink)">2</span><div><strong style="font-size:14px">Guardrail review</strong><p class="muted">Automated alcohol check plus Founder Desk approval.</p></div></li>
+            <li><span class="step-num" style="background:var(--gold);color:var(--ink)">2</span><div><strong style="font-size:14px">Guardrail review</strong><p class="muted">Automated alcohol check plus moderator review.</p></div></li>
             <li><span class="step-num" style="background:var(--mint);color:#fff">3</span><div><strong style="font-size:14px">Published live</strong><p class="muted">Shows up across the city feed and future apps.</p></div></li>
           </ol>
         </div>
@@ -1192,7 +1200,7 @@ function renderMemberApp() {
         </div>
       </div>
     </div>`;
-  } else {
+  } else if (state.appSub === 'founder' && founder) {
     body = `<div class="stack-md">
       <div class="card" style="${state.backupReviewer ? 'background:var(--mint-soft);border-color:#9fd3bc' : 'background:var(--amber-soft);border-color:#e5c37a'}">
         <div class="row-between">
@@ -1364,7 +1372,7 @@ function renderDrawer() {
           <button class="drawer-item" data-view="app" data-sub="contribute"><span>Submit an event</span></button>
           <button class="drawer-item" data-view="app" data-sub="contribute" data-scroll="digest-section"><span>Weekly digest</span></button>
           <button class="drawer-item" data-view="app" data-sub="people"><span>People &amp; Chat</span></button>
-          <button class="drawer-item" data-view="app" data-sub="founder"><span>Founder Desk</span><span class="pill pill-amber">${openCount}</span></button>
+          ${isFounder() ? `<button class="drawer-item" data-view="app" data-sub="founder"><span>Founder Desk</span><span class="pill pill-amber">${openCount}</span></button>` : ''}
           <button class="drawer-item" data-go-download><span>Mobile apps beta</span></button>
           <a class="drawer-item" href="${SOCIAL_LINKS.facebook}" target="_blank" rel="noopener noreferrer"><span>Facebook community</span></a>
         </div>
@@ -1476,7 +1484,7 @@ function renderModal() {
             <span class="muted">Attached automatically</span>
             <strong style="font-size:12px">${escapeHtml(city.short)}, ${escapeHtml(state.device)}</strong>
           </div>
-          <button type="submit" class="btn btn-sun btn-block">Send to Founder Desk</button>
+          <button type="submit" class="btn btn-sun btn-block">Send to review team</button>
         </form>
       </div>
     </div>`;
@@ -1551,12 +1559,14 @@ function render() {
   else mainHtml = renderMemberApp();
 
   root.innerHTML = `
-    ${renderBanner()}
     ${renderHeader()}
-    <main>
-      ${mainHtml}
-    </main>
-    ${renderFooter()}
+    <div class="app-body">
+      ${renderBanner()}
+      <main>
+        ${mainHtml}
+      </main>
+      ${renderFooter()}
+    </div>
     ${renderBottomNav()}
     ${renderDrawer()}
     ${renderModal()}
@@ -1784,7 +1794,7 @@ function bindEvents() {
       claim_organizer: row.claimOrganizer
     });
     subForm.reset();
-    showToast('Submitted to Founder Desk for sober review.');
+    showToast('Submitted for sober review.');
   });
 
   const lfcForm = document.getElementById('lfc-form');
@@ -1813,7 +1823,7 @@ function bindEvents() {
     await insertV3Row('feedback_reports', { kind: state.fbType, city_slug: state.citySlug, context: ctx, body: text, user_id: state.user?.id || null });
     state.modal = null;
     render();
-    showToast(`${state.fbType} sent to Founder Desk.`);
+    showToast(`${state.fbType} sent. Thank you.`);
   });
 
   const betaForm = document.getElementById('beta-form');
@@ -1864,12 +1874,18 @@ function bindEvents() {
     state.profile = null;
     state.drawerOpen = false;
     state.view = 'home';
+    if (state.appSub === 'founder') state.appSub = 'people';
     render();
     showToast('Signed out.');
   });
 
   // Member App events
-  on('[data-app-sub]', 'click', e => { state.appSub = e.currentTarget.dataset.appSub; render(); });
+  on('[data-app-sub]', 'click', e => {
+    const nextSub = e.currentTarget.dataset.appSub;
+    if (nextSub === 'founder' && !isFounder()) return;
+    state.appSub = nextSub;
+    render();
+  });
   const appFree = document.getElementById('app-free-toggle');
   if (appFree) appFree.addEventListener('change', e => { state.freeTonight = e.target.checked; render(); showToast(state.freeTonight ? 'Free tonight is on' : 'Free tonight is off'); });
   const appDisc = document.getElementById('app-disc-toggle');
@@ -1998,7 +2014,13 @@ async function init() {
   supabase.auth.onAuthStateChange(async (_evt, session) => {
     state.session = session;
     state.user = session?.user || null;
-    if (state.user) await hydrateMember();
+    if (state.user) {
+      await hydrateMember();
+    } else {
+      state.membership = null;
+      state.profile = null;
+      if (state.appSub === 'founder') state.appSub = 'people';
+    }
     render();
   });
 
