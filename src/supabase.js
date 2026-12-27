@@ -23,6 +23,7 @@ export async function fetchOfficialUpdates() {
 
     let filteredCount = 0;
     const events = [];
+    const seenTitles = new Set();
     for (const row of data) {
       const it = row.item;
       if (!it || it.type !== 'event' || it.withdrawn) continue;
@@ -30,6 +31,9 @@ export async function fetchOfficialUpdates() {
         filteredCount += 1;
         continue;
       }
+      const normTitle = String(it.title || '').trim().toLowerCase();
+      if (normTitle && seenTitles.has(normTitle)) continue;
+      if (normTitle) seenTitles.add(normTitle);
       events.push({
         id: it.id || row.record_key,
         title: it.title || 'Sober Event',

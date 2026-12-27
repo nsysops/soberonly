@@ -1,5 +1,5 @@
 import './styles/main.css';
-import { APP_STORES, SOCIAL_LINKS } from './config.js';
+import { APP_STORES, SOCIAL_LINKS, V3_TABLES_ENABLED } from './config.js';
 import { isStrictlySoberEvent } from './guardrails-client.js';
 import {
   supabase,
@@ -371,17 +371,19 @@ function renderBanner() {
 function renderHeader() {
   const city = getCity();
   const displayName = state.profile?.display_name || (state.user?.email ? state.user.email.split('@')[0] : '');
+  const pinSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#FF5A2C" stroke-width="2.4" style="flex-shrink:0"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>';
+  const chevSvg = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="flex-shrink:0"><path d="m6 9 6 6 6-6"/></svg>';
   return `<header class="site-nav">
     <div class="site-nav-inner">
-      <div class="nav-left" style="min-width:0">
+      <div class="nav-left">
         <button class="brand" data-mode="home" aria-label="SoberOnly home">
-          ${logoSvg(30, '#FF5A2C', '#121318')}
+          ${logoSvg(28, '#FF5A2C', '#121318')}
           <span>SoberOnly</span>
         </button>
-        <button class="city-btn" data-open-modal="city" aria-label="Choose city">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#FF5A2C" stroke-width="2.4"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+        <button class="city-btn city-btn-desktop" data-open-modal="city" aria-label="Choose city">
+          ${pinSvg}
           <span class="truncate">${escapeHtml(city.name)}</span>
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m6 9 6 6 6-6"/></svg>
+          ${chevSvg}
         </button>
       </div>
       <nav class="nav-links" aria-label="Main">
@@ -397,18 +399,51 @@ function renderHeader() {
           <button class="btn btn-soft btn-sm" data-mode="app">${escapeHtml(displayName || 'Account')}</button>
           <button class="btn btn-outline btn-sm" data-signout>Sign out</button>
         ` : `
-          <button class="btn btn-ghost nav-signin" data-auth-open="login">Sign in</button>
+          <button class="btn btn-ghost" style="padding:8px 10px;font-size:13px" data-auth-open="login">Sign in</button>
           <button class="btn btn-ink btn-sm" data-auth-open="join">Join free</button>
         `}
       </div>
     </div>
+    <div class="mobile-city-bar">
+      <button class="city-btn" data-open-modal="city" aria-label="Choose city">
+        ${pinSvg}
+        <span class="truncate">${escapeHtml(city.name)}</span>
+        ${chevSvg}
+      </button>
+      <button class="mobile-app-link" data-mode="${state.mode === 'app' ? 'home' : 'app'}">${state.mode === 'app' ? 'Back to Home' : 'Member App'}</button>
+    </div>
   </header>`;
+}
+
+function getHeroHighlights(city) {
+  const priority = ['omaha alcathon', 'nye soul orbit', 'sunday espresso & mocktails', 'saturday candlelight'];
+  const evs = allEvents().map(ev => ({
+    id: ev.id,
+    type: 'event',
+    cat: ev.kind === 'Faith' ? 'faith' : ev.kind === 'Activity' ? 'activity' : 'social',
+    tag: ev.social || ev.kind,
+    title: ev.title,
+    when: ev.date ? `${formatShortDate(ev.date)}${ev.time ? `, ${formatTime12(ev.time)}` : ''}` : 'Upcoming',
+    going: ev.going || 12,
+    lfc: ev.lfc || 2
+  }));
+  evs.sort((a, b) => {
+    const ai = priority.findIndex(k => a.title.toLowerCase().includes(k));
+    const bi = priority.findIndex(k => b.title.toLowerCase().includes(k));
+    return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi);
+  });
+  const picks = evs.slice(0, 3);
+  if (picks.length < 3 && (city.slug === 'omaha-ne' || city.slug === 'council-bluffs-ia')) {
+    const nextMt = filteredSchedule().find(x => x.type === 'meeting');
+    if (nextMt) picks.push({ ...nextMt, going: 11, lfc: 3 });
+  }
+  return picks.slice(0, 3);
 }
 
 function renderHome() {
   const city = getCity();
   const now = localNowParts(city.timeZone);
-  const heroItems = filteredSchedule().slice(0, 3);
+  const heroItems = getHeroHighlights(city);
   const scheduleAll = filteredSchedule();
   const shown = scheduleAll.slice(0, state.limit);
   const remaining = Math.max(0, scheduleAll.length - shown.length);
@@ -422,7 +457,7 @@ function renderHome() {
         <h1>Find your people.<br /><span>Live your life.</span></h1>
         <p class="hero-sub">See what is happening sober in <strong>${escapeHtml(city.short)}</strong> tonight, find someone to go with, and turn one good plan into a real crew of friends.</p>
         <div class="hero-actions">
-          <a href="#tonight" class="btn btn-sun btn-lg">See tonight in ${escapeHtml(city.short)}</a>
+          <a href="#tonight" class="btn btn-sun btn-lg">See tonight in ${escapeHtml(city.short)} <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
           <button class="btn btn-outline btn-lg" data-open-modal="lfc">I am looking for company</button>
         </div>
         <div class="hero-stats">
@@ -457,7 +492,10 @@ function renderHome() {
                 </div>
                 <p style="font-size:14px;font-weight:800;margin-top:5px" class="truncate">${escapeHtml(item.title)}</p>
               </div>
-              <span style="font-size:12px;font-weight:700;color:var(--mint);flex-shrink:0">${item.type === 'meeting' ? 'Meeting' : `${item.going} going`}</span>
+              <div style="text-align:right;flex-shrink:0">
+                <p style="font-size:12px;font-weight:700;color:var(--mint)">${item.going} going</p>
+                <p style="font-size:12px;font-weight:600;color:var(--sky)">${item.lfc} looking</p>
+              </div>
             </a>
           `).join('')}
         </div>
@@ -639,7 +677,7 @@ function renderHome() {
           const mine = state.cheered[m.id];
           return `<div class="list-row">
             <div class="row-gap">
-              ${avatarHtml(m.name[0], m.c, 44)}
+              <span class="milestone-avatar-wrap">${avatarHtml(m.name[0], m.c, 44)}<span class="milestone-badge">${logoSvg(12, '#FF5A2C', '#121318')}</span></span>
               <div>
                 <p style="font-size:14px"><strong>${escapeHtml(m.name)}</strong> hit <strong style="color:var(--sun-dark)">${escapeHtml(m.what)}</strong></p>
                 <p class="muted">${escapeHtml(m.when)}, ${m.cheers + (mine ? 1 : 0)} cheers</p>
@@ -726,7 +764,24 @@ function renderHome() {
             <div class="digest-stat" style="background:var(--mint-soft)"><strong style="color:var(--mint)">3</strong><span>milestones</span></div>
           </div>
           <div class="stack-sm">
-            ${[...state.digestInterests].slice(0, 3).map(k => `<div class="meta-row" style="padding:10px 12px;border:1px solid var(--line);border-radius:12px"><strong style="font-size:13px">${escapeHtml(k)} highlights in ${escapeHtml(city.short)}</strong><span class="pill pill-sky">${escapeHtml(k)}</span></div>`).join('')}
+            ${(() => {
+              const pool = [
+                { k: 'Nightlife', t: 'NYE Soul Orbit', s: '4 friends going, Thu 7:30 PM' },
+                { k: 'Coffee', t: 'Sunday Espresso & Mocktails', s: 'Maya and 14 others, Sun 11 AM' },
+                { k: 'Outdoors', t: 'First Day Hike', s: 'Mahoney State Park, Fri 1 PM' },
+                { k: 'Games', t: 'Game Night Regulars', s: 'Crew outing, Thu 7 PM' },
+                { k: 'Fitness', t: 'Saturday Sober Pickleball', s: '12 going, Sat 10:30 AM' },
+                { k: 'Music', t: 'Sober Concert Squad', s: 'Jan 9 show, 5 seats left' },
+                { k: 'Meetings', t: 'Saturday Candlelight', s: 'Home group, 3 looking for company' },
+                { k: 'Faith', t: 'Celebrate Recovery Night', s: 'Thu 7 PM, 22 going' }
+              ];
+              const picks = pool.filter(p => state.digestInterests.has(p.k)).slice(0, 3);
+              return (picks.length ? picks : pool.slice(0, 2)).map(p => `<div class="meta-row" style="padding:10px 12px;border:1px solid var(--line);border-radius:12px"><div style="min-width:0"><strong style="font-size:13px;display:block" class="truncate">${escapeHtml(p.t)}</strong><span class="muted">${escapeHtml(p.s)}</span></div><span class="pill pill-sky">${escapeHtml(p.k)}</span></div>`).join('');
+            })()}
+            <div class="row-gap" style="padding:11px 12px;border-radius:12px;background:var(--sun-soft)">
+              ${logoSvg(20, '#FF5A2C', '#121318')}
+              <span style="font-size:12px;color:var(--ink)"><strong>Jordan</strong> celebrates 1 year tomorrow. Send a cheer.</span>
+            </div>
           </div>
         </div>
       </div>
@@ -802,7 +857,7 @@ function renderHome() {
         <p class="lead" style="color:#C9CAD1">Once the native apps launch, visitors on iPhone, Android, and desktop automatically see the right download right here.</p>
         ${renderDownloadBlock()}
       </div>
-      <div class="grid-2">
+      <div class="grid-2-always">
         <div class="card-dark"><strong>Push alerts</strong><p style="font-size:12px;color:#C9CAD1">Friends free tonight, joins, crew outings</p></div>
         <div class="card-dark"><strong>Widgets</strong><p style="font-size:12px;color:#C9CAD1">Tonight near you on your home screen</p></div>
         <div class="card-dark"><strong>Passkeys</strong><p style="font-size:12px;color:#C9CAD1">Face ID and fingerprint sign in</p></div>
@@ -1078,7 +1133,7 @@ function renderMemberApp() {
 function renderFooter() {
   return `<footer class="site-footer">
     <div class="container footer-grid">
-      <div class="footer-col">
+      <div class="footer-col footer-brand">
         <div class="row-gap">${logoSvg(26, '#FF5A2C', '#121318')}<strong style="font-style:italic;font-size:18px;margin:0">SoberOnly</strong></div>
         <p class="text-sm" style="max-width:280px">The strictly sober social network. Started in Omaha, expanding nationwide.</p>
         <a href="mailto:${SOCIAL_LINKS.email}" class="muted">${SOCIAL_LINKS.email}</a>
@@ -1692,15 +1747,17 @@ async function init() {
     await hydrateMember();
   }
 
-  // Upgrade gracefully if new v3 Supabase tables exist already
-  const v3Cities = await fetchV3Table('cities');
-  if (v3Cities.ok && v3Cities.data.length > 0) {
-    const liveHubs = v3Cities.data.filter(c => c.status === 'live').map(c => ({
-      slug: c.slug, name: c.display_name, short: c.short_name, state: c.state,
-      timeZone: c.time_zone, lat: c.lat, lng: c.lng, tier: c.is_flagship ? 'Flagship' : 'Live',
-      plans: c.plans_count || 20, freeTonight: c.free_tonight_count || 5, spot: c.neighborhood || c.short_name
-    }));
-    if (liveHubs.length) state.citiesData.liveHubs = liveHubs;
+  // Upgrade gracefully once 001_v3_nationwide_automation.sql is applied and V3_TABLES_ENABLED is set to true
+  if (V3_TABLES_ENABLED) {
+    const v3Cities = await fetchV3Table('cities');
+    if (v3Cities.ok && v3Cities.data.length > 0) {
+      const liveHubs = v3Cities.data.filter(c => c.status === 'live').map(c => ({
+        slug: c.slug, name: c.display_name, short: c.short_name, state: c.state,
+        timeZone: c.time_zone, lat: c.lat, lng: c.lng, tier: c.is_flagship ? 'Flagship' : 'Live',
+        plans: c.plans_count || 20, freeTonight: c.free_tonight_count || 5, spot: c.neighborhood || c.short_name
+      }));
+      if (liveHubs.length) state.citiesData.liveHubs = liveHubs;
+    }
   }
 
   render();

@@ -4,6 +4,10 @@
 export const SUPABASE_URL = 'https://rgxzfzodlcjdmlsckihp.supabase.co';
 export const SUPABASE_KEY = 'sb_publishable_t5nloVONbrjtePMwqb60dA_CEzW6dYw';
 
+// Set to true after running supabase/migrations/001_v3_nationwide_automation.sql
+// so the client fetches live nationwide cities from Postgres without pre-migration 404s.
+export const V3_TABLES_ENABLED = false;
+
 // Flip live to true and paste store URLs when iOS and Android apps launch.
 // The smart banner and download section switch automatically by device.
 export const APP_STORES = {

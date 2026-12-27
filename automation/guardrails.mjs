@@ -32,6 +32,7 @@ const HARD_BLOCK_PATTERNS = [
   /\bwhiskey tasting\b/i,
   /\bseason of lights\b/i,
   /\bskate ribbon\b/i,
+  /\bzoolightful\b/i,
   /\b21\+ bar\b/i,
   /\bnightclub bottle service\b/i
 ];

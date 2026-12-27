@@ -29,7 +29,8 @@ const ALCOHOL_BLOCK_PATTERNS = [
   /\bcraft beer\b/i,
   /\bwhiskey tasting\b/i,
   /\bseason of lights\b/i,
-  /\bskate ribbon\b/i
+  /\bskate ribbon\b/i,
+  /\bzoolightful\b/i
 ];
 
 export function evaluateClientGuardrail(item) {
