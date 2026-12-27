@@ -393,13 +393,6 @@ function renderHeader() {
   const pinSvg = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#FF5A2C" stroke-width="2.4" style="flex-shrink:0"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>';
   const chevSvg = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="flex-shrink:0"><path d="m6 9 6 6 6-6"/></svg>';
   const menuSvg = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
-  const navItems = [
-    ['home', 'Home'],
-    ['explore', 'Explore'],
-    ['social', 'Social'],
-    ['cities', 'Cities'],
-    ['app', 'Member App']
-  ];
   return `<header class="site-nav">
     <div class="site-nav-inner">
       <div class="nav-left">
@@ -414,9 +407,6 @@ function renderHeader() {
           ${chevSvg}
         </button>
       </div>
-      <nav class="nav-links" aria-label="Main">
-        ${navItems.map(([k, label]) => `<button data-view="${k}" class="${state.view === k ? 'active' : ''}">${label}</button>`).join('')}
-      </nav>
       <div class="nav-right">
         <div class="nav-auth">
           ${state.user ? `
@@ -1317,13 +1307,15 @@ function renderBottomNav() {
     ['cities', 'Cities', '<path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="3"/>'],
     ['app', 'App', '<rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/>']
   ];
-  return `<nav class="bottom-nav" aria-label="Mobile navigation">
-    ${tabs.map(([key, label, path]) => `
-      <button data-view="${key}" class="${state.view === key ? 'active' : ''}" aria-current="${state.view === key ? 'page' : 'false'}">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>
-        <span>${label}</span>
-      </button>
-    `).join('')}
+  return `<nav class="bottom-nav" aria-label="Main navigation">
+    <div class="bottom-nav-inner">
+      ${tabs.map(([key, label, path]) => `
+        <button data-view="${key}" class="${state.view === key ? 'active' : ''}" aria-current="${state.view === key ? 'page' : 'false'}">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>
+          <span>${label}</span>
+        </button>
+      `).join('')}
+    </div>
   </nav>`;
 }
 
