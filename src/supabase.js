@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { isStrictlySoberEvent } from './guardrails-client.js';
+import { buildCalendarEntryPayload } from './calendar-sync.js';
 
 export const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
   auth: {
@@ -253,29 +254,109 @@ export async function loadMemberBundle(userId) {
       membership: mRes.data || null,
       profile: pRes.data ? { ...pRes.data, ...(prRes.data || {}) } : null,
       plans: Array.isArray(cRes.data) ? cRes.data : [],
+      calendarError: cRes.error || null,
       contentOptions: contentRes?.data || null,
       safetyStatus: safetyRes?.data || null
     };
-  } catch {
-    return { membership: null, profile: null, plans: [], contentOptions: null, safetyStatus: null };
+  } catch (err) {
+    return { membership: null, profile: null, plans: [], calendarError: err || new Error('Could not load account data.'), contentOptions: null, safetyStatus: null };
   }
 }
 
-export async function saveCalendarEntry(userId, item, category = 'date') {
+export async function saveCalendarEntry(userId, item, category = 'date', zone = 'America/Chicago') {
   try {
-    const payload = {
-      user_id: userId,
-      category,
-      reference_id: String(item.id),
-      title: item.title,
-      local_day: item.date || null,
-      local_time: item.time || null,
-      place: item.place || null,
-      address: item.address || null
-    };
-    const { data, error } = await supabase.from('calendar_entries').insert(payload).select('*').single();
-    if (error) return { data: null, error };
-    return { data, error: null };
+    const { payload, error: validationError } = buildCalendarEntryPayload(userId, item, category, zone);
+    if (validationError || !payload) {
+      return { data: null, error: new Error(validationError || 'Invalid calendar entry.') };
+    }
+
+    if (category === 'plan' && payload.entry_id) {
+      const { data, error } = await supabase
+        .from('calendar_entries')
+        .upsert(payload, { onConflict: 'user_id,entry_id' })
+        .select('*')
+        .single();
+      if (error) return { data: null, error };
+      return { data, error: null };
+    }
+
+    const { data, error } = await supabase
+      .from('calendar_entries')
+      .insert(payload)
+      .select('*')
+      .single();
+    if (!error) return { data, error: null };
+
+    // Handle idempotent retry on unique constraint (user_id, category, reference_id, local_day).
+    if (error.code === '23505' && category !== 'plan') {
+      let query = supabase
+        .from('calendar_entries')
+        .select('*')
+        .eq('user_id', userId)
+        .eq('category', payload.category)
+        .eq('reference_id', payload.reference_id);
+      if (payload.local_day === null) query = query.is('local_day', null);
+      else query = query.eq('local_day', payload.local_day);
+      const { data: existing, error: fetchErr } = await query.maybeSingle();
+      if (!fetchErr && existing) return { data: existing, error: null };
+    }
+
+    return { data: null, error };
+  } catch (error) {
+    return { data: null, error };
+  }
+}
+
+export async function saveHomeGroupEntry(userId, label, existingEntryId = null, zone = 'America/Chicago') {
+  try {
+    const trimmed = String(label || '').trim();
+    if (!trimmed) {
+      if (existingEntryId) {
+        const { error } = await deleteCalendarEntry(userId, existingEntryId);
+        return { data: null, error };
+      }
+      return { data: null, error: null };
+    }
+    const { payload, error: validationError } = buildCalendarEntryPayload(
+      userId,
+      { reference_id: trimmed, title: trimmed, zone },
+      'home_group',
+      zone
+    );
+    if (validationError || !payload) {
+      return { data: null, error: new Error(validationError || 'Invalid home group.') };
+    }
+    if (existingEntryId) {
+      const { data, error } = await supabase
+        .from('calendar_entries')
+        .update({
+          reference_id: payload.reference_id,
+          title: payload.title,
+          zone: payload.zone
+        })
+        .eq('user_id', userId)
+        .eq('entry_id', existingEntryId)
+        .select('*')
+        .single();
+      if (!error) return { data, error: null };
+    }
+    const { data, error } = await supabase
+      .from('calendar_entries')
+      .insert(payload)
+      .select('*')
+      .single();
+    if (!error) return { data, error: null };
+    if (error.code === '23505') {
+      const { data: existing, error: fetchErr } = await supabase
+        .from('calendar_entries')
+        .select('*')
+        .eq('user_id', userId)
+        .eq('category', 'home_group')
+        .eq('reference_id', payload.reference_id)
+        .maybeSingle();
+      if (!fetchErr && existing) return { data: existing, error: null };
+    }
+    return { data: null, error };
   } catch (error) {
     return { data: null, error };
   }

@@ -8,6 +8,7 @@ import {
   insertV3Row,
   loadMemberBundle,
   saveCalendarEntry,
+  saveHomeGroupEntry,
   deleteCalendarEntry,
   saveMemberProfile,
   callMemberAction,
@@ -73,6 +74,16 @@ import {
   getHomePreview,
   resolveNextMeetingDate,
   localNowParts,
+  createEmptyProfileDraft,
+  readLegacyLocalCalendar,
+  clearLegacyLocalCalendar,
+  loadMemberPending,
+  saveMemberPending,
+  loadGuestCalendarState,
+  saveGuestCalendarState,
+  hydrateCalendarRows,
+  queuePendingOp,
+  removePendingOp,
   showToast
 } from './state.js';
 import { readRouteFromUrl, syncUrlFromState, saveNavTab, clearNavTab } from './router.js';
@@ -95,14 +106,39 @@ function scrollToTopInstant() {
   document.body.scrollTop = 0;
 }
 
-function resetMemberState() {
+let authEpoch = 0;
+let currentAuthUserId = null;
+
+function isStaleAuth(epoch, uid) {
+  return epoch !== authEpoch || (state.user?.id || null) !== uid;
+}
+
+function makeUuid() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, ch => {
+    const r = Math.floor(Math.random() * 16);
+    const v = ch === 'x' ? r : ((r & 0x3) | 0x8);
+    return v.toString(16);
+  });
+}
+
+function resetMemberState({ loadGuest = true } = {}) {
+  authEpoch += 1;
   clearNavTab();
   state.membership = null;
   state.profile = null;
+  state.profileDraft = createEmptyProfileDraft();
   state.safetyStatus = null;
   state.faithEnabled = false;
   state.faithData = null;
   state.discovery = false;
+  state.travelTrip = null;
+  state.modal = null;
+  state.icsDraft = null;
+  state.authError = '';
+  state.authSuccess = '';
   state.peopleList = [];
   state.peopleSearch = '';
   state.peopleLoaded = false;
@@ -127,20 +163,221 @@ function resetMemberState() {
   state.founderDashboard = null;
   state.lastGrantedCode = null;
   state.founderLoaded = false;
+  state.savedIds = new Set();
+  state.savedMap = new Map();
+  state.weeklyIds = new Set();
+  state.weeklyMap = new Map();
+  state.personalPlans = [];
+  state.homeGroup = '';
+  state.homeGroupEntryId = null;
+  state.calendarPending = [];
+  state.calendarLoaded = false;
+  state.calendarLoadError = '';
+  state.calendarSyncError = '';
   if (state.appSub === 'founder') state.appSub = 'people';
+  if (loadGuest) loadGuestCalendarState();
+}
+
+function persistPendingOp(op) {
+  const uid = state.user?.id;
+  if (!uid) return;
+  state.calendarPending = queuePendingOp(state.calendarPending, op);
+  saveMemberPending(uid, state.calendarPending);
+}
+
+function clearPendingOp(opKey) {
+  const uid = state.user?.id;
+  if (!uid) return;
+  state.calendarPending = removePendingOp(state.calendarPending, opKey);
+  saveMemberPending(uid, state.calendarPending);
+  if (state.calendarPending.length === 0) state.calendarSyncError = '';
+}
+
+function applyPendingOverlay() {
+  for (const op of state.calendarPending) {
+    if (!op || !op.type) continue;
+    if (op.type === 'plan_add' && op.item) {
+      if (!state.personalPlans.some(p => p.id === op.item.id || (op.item.entryId && p.entryId === op.item.entryId))) {
+        state.personalPlans.unshift({ ...op.item, synced: false });
+      }
+    } else if (op.type === 'plan_delete') {
+      state.personalPlans = state.personalPlans.filter(p => p.id !== op.localId && p.entryId !== op.entryId);
+    } else if (op.type === 'date_add' && op.item?.id) {
+      state.savedIds.add(op.item.id);
+      if (!state.savedMap.has(op.item.id)) {
+        state.savedMap.set(op.item.id, {
+          entryId: null,
+          date: op.item.date || '',
+          time: op.item.time || '',
+          title: op.item.title || '',
+          place: op.item.place || '',
+          zone: op.zone || 'America/Chicago'
+        });
+      }
+    } else if (op.type === 'date_delete' && op.refId) {
+      state.savedIds.delete(op.refId);
+      state.savedMap.delete(op.refId);
+    } else if (op.type === 'weekly_add' && op.item?.id) {
+      state.savedIds.add(op.item.id);
+      state.weeklyIds.add(op.item.id);
+    } else if (op.type === 'weekly_delete' && op.refId) {
+      state.weeklyIds.delete(op.refId);
+    } else if (op.type === 'home_group_set') {
+      state.homeGroup = op.label || '';
+    }
+  }
+}
+
+async function replayPendingCalendarOps() {
+  const uid = state.user?.id;
+  if (!uid) return;
+  const epoch = authEpoch;
+  if (!state.calendarLoaded) {
+    await hydrateMember({ respectUrlCity: new URLSearchParams(window.location.search).has('city') });
+    if (isStaleAuth(epoch, uid)) return;
+  }
+  const queue = [...state.calendarPending];
+  if (queue.length === 0) {
+    if (state.calendarLoadError) {
+      state.calendarSyncError = '';
+      render();
+      return;
+    }
+    state.calendarSyncError = '';
+    render();
+    showToast('Your calendar is already synced.');
+    return;
+  }
+
+  let failed = 0;
+  let lastError = '';
+  for (const op of queue) {
+    if (isStaleAuth(epoch, uid)) return;
+    if (op.type === 'plan_add') {
+      const { data, error } = await saveCalendarEntry(uid, op.item, 'plan', op.zone || 'America/Chicago');
+      if (isStaleAuth(epoch, uid)) return;
+      if (error) { failed += 1; lastError = error.message || 'Could not sync personal plan.'; continue; }
+      const target = state.personalPlans.find(p => p.id === op.item.id || p.entryId === op.item.entryId);
+      if (target && data) {
+        target.id = data.entry_id;
+        target.entryId = data.entry_id;
+        target.synced = true;
+      }
+      clearPendingOp(op.opKey);
+    } else if (op.type === 'plan_delete') {
+      if (!op.entryId) { clearPendingOp(op.opKey); continue; }
+      const { error } = await deleteCalendarEntry(uid, op.entryId);
+      if (isStaleAuth(epoch, uid)) return;
+      if (error) { failed += 1; lastError = error.message || 'Could not remove personal plan.'; continue; }
+      clearPendingOp(op.opKey);
+    } else if (op.type === 'date_add') {
+      const { data, error } = await saveCalendarEntry(uid, op.item, 'date', op.zone || 'America/Chicago');
+      if (isStaleAuth(epoch, uid)) return;
+      if (error) { failed += 1; lastError = error.message || 'Could not save calendar item.'; continue; }
+      if (data) {
+        state.savedMap.set(op.item.id, {
+          entryId: data.entry_id,
+          date: data.local_day || op.item.date || '',
+          time: data.local_time ? String(data.local_time).slice(0, 5) : (op.item.time || ''),
+          title: data.title || op.item.title || '',
+          place: data.place || op.item.place || '',
+          zone: data.zone || op.zone || 'America/Chicago'
+        });
+      }
+      clearPendingOp(op.opKey);
+    } else if (op.type === 'date_delete') {
+      if (!op.entryId) { clearPendingOp(op.opKey); continue; }
+      const { error } = await deleteCalendarEntry(uid, op.entryId);
+      if (isStaleAuth(epoch, uid)) return;
+      if (error) { failed += 1; lastError = error.message || 'Could not remove calendar item.'; continue; }
+      clearPendingOp(op.opKey);
+    } else if (op.type === 'weekly_add') {
+      const { data, error } = await saveCalendarEntry(uid, op.item, 'weekly', op.zone || 'America/Chicago');
+      if (isStaleAuth(epoch, uid)) return;
+      if (error) { failed += 1; lastError = error.message || 'Could not save weekly repeat.'; continue; }
+      if (data) {
+        state.weeklyMap.set(op.item.id, {
+          entryId: data.entry_id,
+          date: data.local_day || op.item.date || '',
+          time: data.local_time ? String(data.local_time).slice(0, 5) : (op.item.time || ''),
+          title: data.title || op.item.title || '',
+          place: data.place || op.item.place || '',
+          zone: data.zone || op.zone || 'America/Chicago'
+        });
+      }
+      clearPendingOp(op.opKey);
+    } else if (op.type === 'weekly_delete') {
+      if (!op.entryId) { clearPendingOp(op.opKey); continue; }
+      const { error } = await deleteCalendarEntry(uid, op.entryId);
+      if (isStaleAuth(epoch, uid)) return;
+      if (error) { failed += 1; lastError = error.message || 'Could not remove weekly repeat.'; continue; }
+      clearPendingOp(op.opKey);
+    } else if (op.type === 'home_group_set') {
+      const { data, error } = await saveHomeGroupEntry(uid, op.label, state.homeGroupEntryId, op.zone || 'America/Chicago');
+      if (isStaleAuth(epoch, uid)) return;
+      if (error) { failed += 1; lastError = error.message || 'Could not save home group.'; continue; }
+      state.homeGroupEntryId = data?.entry_id || null;
+      clearPendingOp(op.opKey);
+    }
+  }
+
+  state.calendarSyncError = failed > 0 ? (lastError || 'Some changes could not sync yet.') : '';
+  render();
+  if (failed > 0) showToast(`Still pending: ${failed} calendar change${failed === 1 ? '' : 's'}.`);
+  else showToast('Calendar synced with your account.');
+}
+
+let homeGroupSaving = false;
+async function saveMemberHomeGroup(label) {
+  const trimmed = String(label || '').trim();
+  state.homeGroup = trimmed;
+  if (!state.user) {
+    saveGuestCalendarState();
+    render();
+    showToast('Home group saved on this device only.');
+    return;
+  }
+  if (homeGroupSaving) return;
+  homeGroupSaving = true;
+  const uid = state.user.id;
+  const epoch = authEpoch;
+  const zone = getCity().timeZone || 'America/Chicago';
+  try {
+    const { data, error } = await saveHomeGroupEntry(uid, trimmed, state.homeGroupEntryId, zone);
+    if (isStaleAuth(epoch, uid)) return;
+    if (error) {
+      persistPendingOp({ opKey: 'home_group', type: 'home_group_set', label: trimmed, zone });
+      state.calendarSyncError = error.message || 'Could not sync home group.';
+      render();
+      showToast('Could not sync home group right now. Kept on this device until synced.');
+      return;
+    }
+    state.homeGroupEntryId = data?.entry_id || null;
+    clearPendingOp('home_group');
+    render();
+    showToast(trimmed ? 'Home group saved privately on your account.' : 'Home group cleared from your account.');
+  } finally {
+    homeGroupSaving = false;
+  }
 }
 
 async function refreshCalendarAlerts() {
-  if (!state.user) return;
+  const uid = state.user?.id;
+  if (!uid) return;
+  const epoch = authEpoch;
   const { data, error } = await fetchCalendarAlerts();
+  if (isStaleAuth(epoch, uid)) return;
   if (!error && data && typeof data === 'object') {
     state.calendarAlerts = data;
   }
 }
 
 async function refreshOrganizers() {
-  if (!state.user) return;
+  const uid = state.user?.id;
+  if (!uid) return;
+  const epoch = authEpoch;
   const { data, error } = await fetchOrganizers();
+  if (isStaleAuth(epoch, uid)) return;
   if (!error && data && typeof data === 'object') {
     state.organizersData = data;
     state.organizersLoaded = true;
@@ -148,8 +385,11 @@ async function refreshOrganizers() {
 }
 
 async function refreshPeople(search = state.peopleSearch) {
-  if (!state.user) return;
+  const uid = state.user?.id;
+  if (!uid) return;
+  const epoch = authEpoch;
   const { data, error } = await fetchPeople(search || '');
+  if (isStaleAuth(epoch, uid)) return;
   if (!error && Array.isArray(data)) {
     state.peopleList = data;
     state.peopleLoaded = true;
@@ -163,8 +403,11 @@ async function refreshPeople(search = state.peopleSearch) {
 }
 
 async function refreshSharedPlans() {
-  if (!state.user) return;
+  const uid = state.user?.id;
+  if (!uid) return;
+  const epoch = authEpoch;
   const { data, error } = await fetchSharedPlans();
+  if (isStaleAuth(epoch, uid)) return;
   if (!error && data && typeof data === 'object') {
     state.sharedPlans = {
       mine: data.mine || null,
@@ -176,8 +419,11 @@ async function refreshSharedPlans() {
 }
 
 async function refreshThread(personId = state.activePersonId) {
-  if (!state.user || !personId) return;
+  const uid = state.user?.id;
+  if (!uid || !personId) return;
+  const epoch = authEpoch;
   const { data, error } = await fetchThread(personId);
+  if (isStaleAuth(epoch, uid)) return;
   if (!error && Array.isArray(data)) {
     state.activePersonId = personId;
     state.activeMessages = data;
@@ -187,8 +433,11 @@ async function refreshThread(personId = state.activePersonId) {
 }
 
 async function refreshCrews() {
-  if (!state.user) return;
+  const uid = state.user?.id;
+  if (!uid) return;
+  const epoch = authEpoch;
   const { data, error } = await fetchCrews();
+  if (isStaleAuth(epoch, uid)) return;
   if (!error && Array.isArray(data)) {
     state.crewsList = data;
     state.crewsLoaded = true;
@@ -198,8 +447,11 @@ async function refreshCrews() {
 }
 
 async function refreshBlocked() {
-  if (!state.user) return;
+  const uid = state.user?.id;
+  if (!uid) return;
+  const epoch = authEpoch;
   const { data, error } = await fetchBlocked();
+  if (isStaleAuth(epoch, uid)) return;
   if (!error && Array.isArray(data)) {
     state.blockedList = data;
   }
@@ -207,10 +459,13 @@ async function refreshBlocked() {
 
 async function refreshFounder() {
   if (!isFounder()) return;
+  const uid = state.user?.id;
+  const epoch = authEpoch;
   const [[reportsRes, appealsRes], dashRes] = await Promise.all([
     fetchFounderQueue(),
     fetchFounderDashboard()
   ]);
+  if (isStaleAuth(epoch, uid)) return;
   state.founderReports = !reportsRes.error && Array.isArray(reportsRes.data) ? reportsRes.data : [];
   state.founderAppeals = !appealsRes.error && Array.isArray(appealsRes.data) ? appealsRes.data : [];
   if (!dashRes.error && dashRes.data && typeof dashRes.data === 'object') {
@@ -223,7 +478,9 @@ async function refreshFounder() {
 }
 
 async function loadAuthenticatedViews(force = false) {
-  if (!state.user) return;
+  const uid = state.user?.id;
+  if (!uid) return;
+  const epoch = authEpoch;
   const tasks = [];
   if (state.view === 'app' && state.appSub === 'people' && (force || !state.peopleLoaded)) {
     tasks.push(refreshPeople(state.peopleSearch));
@@ -254,6 +511,7 @@ async function loadAuthenticatedViews(force = false) {
   }
   if (tasks.length) {
     await Promise.all(tasks);
+    if (isStaleAuth(epoch, uid)) return;
     render();
   }
 }
@@ -709,32 +967,99 @@ function bindEvents() {
   // Private Calendar save / remove / discreet .ics
   on('[data-save-item]', 'click', async e => {
     const id = e.currentTarget.dataset.saveItem;
+    const isGuest = !state.user;
     if (state.savedIds.has(id)) {
+      if (isGuest) {
+        state.savedIds.delete(id);
+        state.weeklyIds.delete(id);
+        saveGuestCalendarState();
+        render();
+        return showToast('Removed from My Calendar (device only)');
+      }
+      const uid = state.user.id;
+      const epoch = authEpoch;
+      const existing = state.savedMap.get(id);
+      const existingWeekly = state.weeklyMap.get(id);
       state.savedIds.delete(id);
-      if (state.user && state.savedMap.has(id)) {
-        await deleteCalendarEntry(state.user.id, state.savedMap.get(id));
-        state.savedMap.delete(id);
-      }
-      showToast('Removed from My Calendar');
-    } else {
-      state.savedIds.add(id);
-      if (state.user) {
-        const rawEntry = filteredSchedule().find(x => x.id === id)
-          || getHomePreview().find(x => x.id === id)
-          || allEvents().find(x => x.id === id)
-          || state.meetings.find(x => x.id === id);
-        if (rawEntry) {
-          const entry = !rawEntry.date && typeof rawEntry.day === 'number'
-            ? { ...rawEntry, date: resolveNextMeetingDate(rawEntry, localNowParts(getCity().timeZone)) }
-            : rawEntry;
-          const { data } = await saveCalendarEntry(state.user.id, entry);
-          if (data?.entry_id) state.savedMap.set(id, data.entry_id);
+      state.savedMap.delete(id);
+      state.weeklyIds.delete(id);
+      state.weeklyMap.delete(id);
+      if (existing?.entryId) {
+        const { error } = await deleteCalendarEntry(uid, existing.entryId);
+        if (isStaleAuth(epoch, uid)) return;
+        if (error) {
+          persistPendingOp({ opKey: `date:${id}`, type: 'date_delete', refId: id, entryId: existing.entryId });
+          state.calendarSyncError = error.message || 'Could not remove saved item from your account.';
+          render();
+          return showToast('Could not sync removal. Marked pending sync.');
         }
+        clearPendingOp(`date:${id}`);
+      } else {
+        clearPendingOp(`date:${id}`);
       }
-      showToast('Saved to My Calendar');
+      if (existingWeekly?.entryId) {
+        const { error } = await deleteCalendarEntry(uid, existingWeekly.entryId);
+        if (isStaleAuth(epoch, uid)) return;
+        if (error) {
+          persistPendingOp({ opKey: `weekly:${id}`, type: 'weekly_delete', refId: id, entryId: existingWeekly.entryId });
+          state.calendarSyncError = error.message || 'Could not remove weekly repeat.';
+          render();
+          return showToast('Could not sync weekly removal. Marked pending sync.');
+        }
+        clearPendingOp(`weekly:${id}`);
+      } else {
+        clearPendingOp(`weekly:${id}`);
+      }
+      render();
+      return showToast('Removed from your account calendar.');
     }
-    saveLocal('so_saved', [...state.savedIds]);
+
+    const city = getCity();
+    const rawEntry = filteredSchedule().find(x => x.id === id)
+      || getHomePreview().find(x => x.id === id)
+      || allEvents().find(x => x.id === id)
+      || state.meetings.find(x => x.id === id);
+    const entry = rawEntry && !rawEntry.date && typeof rawEntry.day === 'number'
+      ? { ...rawEntry, date: resolveNextMeetingDate(rawEntry, localNowParts(city.timeZone)) }
+      : (rawEntry || { id, date: localNowParts(city.timeZone).isoDate, title: id });
+
+    state.savedIds.add(id);
+    if (isGuest) {
+      saveGuestCalendarState();
+      render();
+      return showToast('Saved on this device only.');
+    }
+
+    const uid = state.user.id;
+    const epoch = authEpoch;
+    const zone = city.timeZone || 'America/Chicago';
+    state.savedMap.set(id, {
+      entryId: null,
+      date: entry.date || '',
+      time: entry.time || '',
+      title: entry.title || '',
+      place: entry.place || '',
+      zone
+    });
+    const { data, error } = await saveCalendarEntry(uid, entry, 'date', zone);
+    if (isStaleAuth(epoch, uid)) return;
+    if (error) {
+      persistPendingOp({ opKey: `date:${id}`, type: 'date_add', item: { id: entry.id, title: entry.title, date: entry.date, time: entry.time, place: entry.place }, zone });
+      state.calendarSyncError = error.message || 'Could not sync this item to your account.';
+      render();
+      return showToast('Could not sync right now. Kept on this device until synced.');
+    }
+    state.savedMap.set(id, {
+      entryId: data.entry_id,
+      date: data.local_day || entry.date || '',
+      time: data.local_time ? String(data.local_time).slice(0, 5) : (entry.time || ''),
+      title: data.title || entry.title || '',
+      place: data.place || entry.place || '',
+      zone: data.zone || zone
+    });
+    clearPendingOp(`date:${id}`);
     render();
+    showToast('Saved to your SoberOnly account.');
   });
 
   on('[data-ics-item]', 'click', e => {
@@ -1168,8 +1493,10 @@ function bindEvents() {
           return showAuthInline('error', 'An account with this email may already exist. Try signing in or resetting your password.');
         }
         if (data?.session?.user) {
+          resetMemberState({ loadGuest: false });
           state.session = data.session;
           state.user = data.session.user;
+          currentAuthUserId = data.session.user.id;
           state.modal = null;
           state.authError = '';
           state.authSuccess = '';
@@ -1194,8 +1521,10 @@ function bindEvents() {
     try {
       const { data, error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) return showAuthInline('error', error.message || 'Could not sign in.');
+      resetMemberState({ loadGuest: false });
       state.session = data.session;
       state.user = data.user;
+      currentAuthUserId = data.user?.id || null;
       state.modal = null;
       state.authError = '';
       state.authSuccess = '';
@@ -1212,14 +1541,20 @@ function bindEvents() {
   });
 
   on('[data-signout]', 'click', async () => {
-    await supabase.auth.signOut();
+    currentAuthUserId = null;
     state.session = null;
     state.user = null;
-    resetMemberState();
+    resetMemberState({ loadGuest: true });
     state.drawerOpen = false;
     state.view = 'home';
     syncUrlFromState(false);
     render();
+    try {
+      localStorage.setItem('so_auth_sync', String(Date.now()));
+    } catch {
+      // Ignore storage restrictions
+    }
+    await supabase.auth.signOut().catch(() => {});
     showToast('Signed out.');
   });
 
@@ -1309,14 +1644,42 @@ function bindEvents() {
   });
 
   // Profile & Privacy
+  const syncProfileDraftFromDom = () => {
+    const nameEl = document.getElementById('prof-name');
+    if (!nameEl) return;
+    state.profileDraft = {
+      ...state.profileDraft,
+      displayName: nameEl.value,
+      handle: document.getElementById('prof-handle')?.value || '',
+      city: document.getElementById('prof-city')?.value || '',
+      bio: document.getElementById('prof-bio')?.value || '',
+      discoverable: Boolean(document.getElementById('prof-discoverable')?.checked),
+      showFounding: document.getElementById('prof-show-founding') ? document.getElementById('prof-show-founding').checked : state.profileDraft.showFounding,
+      showTester: document.getElementById('prof-show-tester') ? document.getElementById('prof-show-tester').checked : state.profileDraft.showTester,
+      showOriginal: document.getElementById('prof-show-original') ? document.getElementById('prof-show-original').checked : state.profileDraft.showOriginal,
+      sobrietyDate: document.getElementById('prof-sober-date')?.value || '',
+      sobrietyVisibility: document.getElementById('prof-sober-vis')?.value || 'private',
+      sharingConfirmed: Boolean(document.getElementById('prof-consent')?.checked)
+    };
+  };
+
   on('[data-prof-interest]', 'click', e => {
-    const tag = e.currentTarget.dataset.profInterest;
+    const btn = e.currentTarget;
+    const tag = btn.dataset.profInterest;
+    syncProfileDraftFromDom();
     const list = Array.isArray(state.profileDraft.interests) ? [...state.profileDraft.interests] : [];
     const idx = list.indexOf(tag);
-    if (idx >= 0) list.splice(idx, 1);
-    else list.push(tag);
+    let selected = false;
+    if (idx >= 0) {
+      list.splice(idx, 1);
+      selected = false;
+    } else {
+      list.push(tag);
+      selected = true;
+    }
     state.profileDraft.interests = list;
-    render();
+    btn.classList.toggle('active-sky', selected);
+    btn.setAttribute('aria-pressed', selected ? 'true' : 'false');
   });
 
   const profFaithToggle = document.getElementById('prof-faith-toggle');
@@ -1335,6 +1698,10 @@ function bindEvents() {
   });
 
   const profForm = document.getElementById('profile-form');
+  if (profForm) {
+    profForm.addEventListener('input', syncProfileDraftFromDom);
+    profForm.addEventListener('change', syncProfileDraftFromDom);
+  }
   if (profForm) profForm.addEventListener('submit', async e => {
     e.preventDefault();
     if (!state.user) return showToast('Sign in to save your profile.');
@@ -1412,27 +1779,83 @@ function bindEvents() {
       if (error) return showToast(error.message || 'Could not submit deletion request.');
       await supabase.auth.signOut();
       state.session = null;
+      currentAuthUserId = null;
       state.user = null;
-      resetMemberState();
+      resetMemberState({ loadGuest: true });
       state.view = 'home';
       syncUrlFromState(false);
       render();
+      try { localStorage.setItem('so_auth_sync', String(Date.now())); } catch { /* ignore */ }
       showToast('Account deletion request submitted.');
     }
   });
 
-  // Private Calendar settings
+  // Private Calendar settings & truthful sync handlers
   const hgInput = document.getElementById('home-group-input');
+  const hgSaveBtn = document.getElementById('home-group-save-btn');
   if (hgInput) hgInput.addEventListener('change', e => {
-    state.homeGroup = e.target.value.trim();
-    saveLocal('so_home_group', state.homeGroup);
-    showToast('Home group saved privately.');
+    saveMemberHomeGroup(e.target.value);
   });
+  if (hgSaveBtn) hgSaveBtn.addEventListener('click', () => {
+    saveMemberHomeGroup(document.getElementById('home-group-input')?.value || '');
+  });
+
+  const retrySyncBtn = document.getElementById('retry-calendar-sync-btn');
+  if (retrySyncBtn) retrySyncBtn.addEventListener('click', () => {
+    replayPendingCalendarOps();
+  });
+
+  const importLegacyBtn = document.getElementById('import-legacy-cal-btn');
+  if (importLegacyBtn) importLegacyBtn.addEventListener('click', async () => {
+    const uid = state.user?.id;
+    if (!uid) return;
+    const legacy = readLegacyLocalCalendar();
+    const zone = getCity().timeZone || 'America/Chicago';
+    if (legacy.homeGroup && !state.homeGroup) {
+      persistPendingOp({ opKey: 'home_group', type: 'home_group_set', label: legacy.homeGroup, zone });
+    }
+    for (const pp of legacy.personalPlans) {
+      const entryId = makeUuid();
+      const item = { id: entryId, entryId, title: pp.title || 'Plan', date: pp.date || '', time: pp.time || '12:00', place: pp.place || '', zone, synced: false };
+      if (item.date) {
+        persistPendingOp({ opKey: `plan:${entryId}`, type: 'plan_add', item, zone });
+      }
+    }
+    for (const refId of legacy.savedIds) {
+      if (state.savedIds.has(refId)) continue;
+      const found = allEvents().find(x => x.id === refId) || state.meetings.find(x => x.id === refId);
+      const date = found?.date || (typeof found?.day === 'number' ? resolveNextMeetingDate(found, localNowParts(zone)) : localNowParts(zone).isoDate);
+      const item = { id: refId, title: found?.title || refId, date, time: found?.time || '', place: found?.place || '' };
+      persistPendingOp({ opKey: `date:${refId}`, type: 'date_add', item, zone });
+    }
+    for (const refId of legacy.weeklyIds) {
+      if (state.weeklyIds.has(refId)) continue;
+      const found = allEvents().find(x => x.id === refId) || state.meetings.find(x => x.id === refId);
+      const date = found?.date || (typeof found?.day === 'number' ? resolveNextMeetingDate(found, localNowParts(zone)) : localNowParts(zone).isoDate);
+      const item = { id: refId, title: found?.title || refId, date, time: found?.time || '', place: found?.place || '' };
+      persistPendingOp({ opKey: `weekly:${refId}`, type: 'weekly_add', item, zone });
+    }
+    applyPendingOverlay();
+    clearLegacyLocalCalendar();
+    await replayPendingCalendarOps();
+  });
+
+  const discardLegacyBtn = document.getElementById('discard-legacy-cal-btn');
+  if (discardLegacyBtn) discardLegacyBtn.addEventListener('click', () => {
+    if (!window.confirm('Discard the earlier device-only calendar copies from this browser?')) return;
+    clearLegacyLocalCalendar();
+    render();
+    showToast('Old device-only copies discarded.');
+  });
+
   const ca = document.getElementById('cal-alerts-toggle');
   if (ca) ca.addEventListener('change', async e => {
     const checked = e.target.checked;
     if (state.user) {
+      const uid = state.user.id;
+      const epoch = authEpoch;
       const { data, error } = checked ? await enableCalendarAlerts() : await disableCalendarAlerts();
+      if (isStaleAuth(epoch, uid)) return;
       if (error) {
         e.target.checked = !checked;
         return showToast(error.message || 'Could not update schedule alerts.');
@@ -1450,8 +1873,11 @@ function bindEvents() {
     render();
   });
   on('[data-ack-alerts]', 'click', async e => {
+    const uid = state.user?.id;
+    const epoch = authEpoch;
     const rev = Number(e.currentTarget.dataset.ackAlerts || 0);
     const { data, error } = await ackCalendarAlerts(rev);
+    if (isStaleAuth(epoch, uid)) return;
     if (error) return showToast(error.message || 'Could not clear alerts.');
     state.calendarAlerts = data || { enabled: true, items: [] };
     render();
@@ -1465,34 +1891,87 @@ function bindEvents() {
     const time = document.getElementById('plan-time')?.value || '18:00';
     const place = document.getElementById('plan-place')?.value.trim() || '';
     if (!title || !date) return;
-    const item = { id: `plan-${Date.now()}`, title, date, time, place };
-    if (state.user) {
-      const { data } = await saveCalendarEntry(state.user.id, item, 'plan');
-      if (data?.entry_id) item.entryId = data.entry_id;
+    const zone = getCity().timeZone || 'America/Chicago';
+
+    if (!state.user) {
+      const item = { id: `plan-${Date.now()}`, title, date, time, place, zone, synced: false };
+      state.personalPlans.unshift(item);
+      saveGuestCalendarState();
+      state.modal = null;
+      render();
+      return showToast('Personal plan saved on this device only.');
     }
+
+    const uid = state.user.id;
+    const epoch = authEpoch;
+    const entryId = makeUuid();
+    const item = { id: entryId, entryId, title, date, time, place, zone, synced: false };
     state.personalPlans.unshift(item);
-    saveLocal('so_personal_plans', state.personalPlans);
     state.modal = null;
+
+    const { data, error } = await saveCalendarEntry(uid, item, 'plan', zone);
+    if (isStaleAuth(epoch, uid)) return;
+    if (error) {
+      persistPendingOp({ opKey: `plan:${entryId}`, type: 'plan_add', item, zone });
+      state.calendarSyncError = error.message || 'Could not sync personal plan.';
+      render();
+      return showToast('Could not sync plan right now. Kept on this device until synced.');
+    }
+    item.id = data.entry_id;
+    item.entryId = data.entry_id;
+    item.synced = true;
+    clearPendingOp(`plan:${entryId}`);
     render();
-    showToast('Personal plan saved privately.');
+    showToast('Personal plan saved privately on your account.');
   });
   on('[data-remove-personal]', 'click', async e => {
     const id = e.currentTarget.dataset.removePersonal;
     const found = state.personalPlans.find(x => x.id === id);
     state.personalPlans = state.personalPlans.filter(x => x.id !== id);
-    saveLocal('so_personal_plans', state.personalPlans);
-    if (state.user && found?.entryId) {
-      await deleteCalendarEntry(state.user.id, found.entryId);
+    if (!state.user) {
+      saveGuestCalendarState();
+      render();
+      return showToast('Personal plan removed.');
+    }
+    const uid = state.user.id;
+    const epoch = authEpoch;
+    const entryId = found?.entryId || id;
+    if (found?.synced === false) {
+      clearPendingOp(`plan:${entryId}`);
+      render();
+      return showToast('Unsynced personal plan removed.');
+    }
+    if (entryId) {
+      const { error } = await deleteCalendarEntry(uid, entryId);
+      if (isStaleAuth(epoch, uid)) return;
+      if (error) {
+        persistPendingOp({ opKey: `plan:${entryId}`, type: 'plan_delete', localId: id, entryId });
+        state.calendarSyncError = error.message || 'Could not remove personal plan from your account.';
+        render();
+        return showToast('Could not sync removal. Marked pending sync.');
+      }
+      clearPendingOp(`plan:${entryId}`);
     }
     render();
-    showToast('Personal plan removed.');
+    showToast('Personal plan removed from your account.');
   });
 
   // Travel mode (temporary destination and time zone, never changes home city)
   const travelDest = document.getElementById('travel-dest');
   if (travelDest) travelDest.addEventListener('change', e => {
+    const val = e.target.value;
     const customBox = document.getElementById('travel-custom-fields');
-    if (customBox) customBox.hidden = e.target.value !== 'custom';
+    const presetZoneEl = document.getElementById('travel-preset-zone');
+    const zoneSelect = document.getElementById('travel-zone');
+    const isCustom = val === 'custom';
+    if (customBox) customBox.hidden = !isCustom;
+    if (presetZoneEl) presetZoneEl.hidden = isCustom;
+    if (!isCustom) {
+      const [, zone] = val.split('|');
+      const nextZone = zone || 'America/Chicago';
+      if (zoneSelect) zoneSelect.value = nextZone;
+      if (presetZoneEl) presetZoneEl.textContent = `Time zone: ${nextZone.replace(/_/g, ' ')}`;
+    }
   });
   const travelForm = document.getElementById('travel-form');
   if (travelForm) travelForm.addEventListener('submit', e => {
@@ -1522,13 +2001,45 @@ function bindEvents() {
   const claimCodeForm = document.getElementById('claim-code-form');
   if (claimCodeForm) claimCodeForm.addEventListener('submit', async e => {
     e.preventDefault();
+    const uid = state.user?.id;
+    const epoch = authEpoch;
     const code = document.getElementById('claim-code-input')?.value.trim().toLowerCase() || '';
     if (!/^[0-9a-f]{64}$/.test(code)) return showToast('Enter the full 64-character code.');
     const { error } = await claimRecognitionCode(code);
+    if (isStaleAuth(epoch, uid)) return;
     if (error) return showToast(error.message || 'Could not claim code.');
     await hydrateMember({ respectUrlCity: true });
+    if (isStaleAuth(epoch, uid)) return;
+    const hasFounding = Boolean(state.membership?.founding_member);
+    const hasTester = Boolean(state.membership?.tester);
+    if (hasFounding || hasTester) {
+      state.profileDraft.showFounding = hasFounding;
+      state.profileDraft.showTester = hasTester;
+      if (state.profile?.handle) {
+        const card = {
+          handle: state.profile.handle,
+          display_name: state.profile.display_name || '',
+          city: state.profile.city || getCity().short,
+          bio: state.profile.bio || '',
+          interests: Array.isArray(state.profile.interests) ? state.profile.interests : [],
+          discoverable: Boolean(state.profile.discoverable),
+          show_founding: hasFounding,
+          show_tester: hasTester,
+          show_original: Boolean(state.profile.show_original)
+        };
+        const prefs = {
+          sobriety_date: state.profile.sobriety_date || null,
+          display_mode: state.profile.display_mode === 'date' ? 'date' : 'duration',
+          sobriety_visibility: state.profile.sobriety_visibility || 'private',
+          sharing_confirmed_at: state.profile.sharing_confirmed_at || null
+        };
+        await saveMemberProfile(uid, card, prefs);
+        if (isStaleAuth(epoch, uid)) return;
+        state.profile = { ...state.profile, ...card };
+      }
+    }
     render();
-    showToast('Badges claimed. Choose display preferences in Profile & Privacy.');
+    showToast('Badges claimed. Eligible Founding and Beta Tester badges default to visible.');
   });
   const voteForm = document.getElementById('feature-vote-form');
   if (voteForm) voteForm.addEventListener('submit', async e => {
@@ -1567,21 +2078,102 @@ function bindEvents() {
     showToast('Organizer status updated.');
   });
 
-  on('[data-toggle-weekly]', 'click', e => {
+  on('[data-toggle-weekly]', 'click', async e => {
     const id = e.currentTarget.dataset.toggleWeekly;
-    state.weeklyIds.has(id) ? state.weeklyIds.delete(id) : state.weeklyIds.add(id);
-    saveLocal('so_weekly', [...state.weeklyIds]);
+    const removing = state.weeklyIds.has(id);
+    if (!state.user) {
+      removing ? state.weeklyIds.delete(id) : state.weeklyIds.add(id);
+      saveGuestCalendarState();
+      render();
+      return showToast(removing ? 'Weekly repeat turned off.' : 'Weekly repeat saved on this device.');
+    }
+    const uid = state.user.id;
+    const epoch = authEpoch;
+    const zone = getCity().timeZone || 'America/Chicago';
+    if (removing) {
+      const existing = state.weeklyMap.get(id);
+      state.weeklyIds.delete(id);
+      state.weeklyMap.delete(id);
+      if (existing?.entryId) {
+        const { error } = await deleteCalendarEntry(uid, existing.entryId);
+        if (isStaleAuth(epoch, uid)) return;
+        if (error) {
+          persistPendingOp({ opKey: `weekly:${id}`, type: 'weekly_delete', refId: id, entryId: existing.entryId });
+          state.calendarSyncError = error.message || 'Could not remove weekly repeat.';
+          render();
+          return showToast('Could not sync weekly removal. Marked pending sync.');
+        }
+      }
+      clearPendingOp(`weekly:${id}`);
+      render();
+      return showToast('Weekly repeat turned off.');
+    }
+    const found = allEvents().find(x => x.id === id) || state.meetings.find(x => x.id === id);
+    const meta = state.savedMap.get(id);
+    const date = meta?.date || found?.date || (typeof found?.day === 'number' ? resolveNextMeetingDate(found, localNowParts(zone)) : localNowParts(zone).isoDate);
+    const item = { id, title: found?.title || meta?.title || id, date, time: found?.time || meta?.time || '', place: found?.place || meta?.place || '' };
+    state.weeklyIds.add(id);
+    const { data, error } = await saveCalendarEntry(uid, item, 'weekly', zone);
+    if (isStaleAuth(epoch, uid)) return;
+    if (error) {
+      persistPendingOp({ opKey: `weekly:${id}`, type: 'weekly_add', item, zone });
+      state.calendarSyncError = error.message || 'Could not sync weekly repeat.';
+      render();
+      return showToast('Could not sync weekly repeat. Kept on this device until synced.');
+    }
+    state.weeklyMap.set(id, {
+      entryId: data.entry_id,
+      date: data.local_day || date,
+      time: data.local_time ? String(data.local_time).slice(0, 5) : (item.time || ''),
+      title: data.title || item.title,
+      place: data.place || item.place,
+      zone: data.zone || zone
+    });
+    clearPendingOp(`weekly:${id}`);
     render();
+    showToast('Weekly repeat saved to your account.');
   });
   on('[data-remove-saved]', 'click', async e => {
     const id = e.currentTarget.dataset.removeSaved;
-    state.savedIds.delete(id);
-    if (state.user && state.savedMap.has(id)) {
-      await deleteCalendarEntry(state.user.id, state.savedMap.get(id));
-      state.savedMap.delete(id);
+    if (!state.user) {
+      state.savedIds.delete(id);
+      state.weeklyIds.delete(id);
+      saveGuestCalendarState();
+      render();
+      return showToast('Removed from My Calendar (device only).');
     }
-    saveLocal('so_saved', [...state.savedIds]);
+    const uid = state.user.id;
+    const epoch = authEpoch;
+    const existing = state.savedMap.get(id);
+    const existingWeekly = state.weeklyMap.get(id);
+    state.savedIds.delete(id);
+    state.savedMap.delete(id);
+    state.weeklyIds.delete(id);
+    state.weeklyMap.delete(id);
+    if (existing?.entryId) {
+      const { error } = await deleteCalendarEntry(uid, existing.entryId);
+      if (isStaleAuth(epoch, uid)) return;
+      if (error) {
+        persistPendingOp({ opKey: `date:${id}`, type: 'date_delete', refId: id, entryId: existing.entryId });
+        state.calendarSyncError = error.message || 'Could not remove saved item.';
+        render();
+        return showToast('Could not sync removal. Marked pending sync.');
+      }
+    }
+    clearPendingOp(`date:${id}`);
+    if (existingWeekly?.entryId) {
+      const { error } = await deleteCalendarEntry(uid, existingWeekly.entryId);
+      if (isStaleAuth(epoch, uid)) return;
+      if (error) {
+        persistPendingOp({ opKey: `weekly:${id}`, type: 'weekly_delete', refId: id, entryId: existingWeekly.entryId });
+        state.calendarSyncError = error.message || 'Could not remove weekly repeat.';
+        render();
+        return showToast('Could not sync weekly removal. Marked pending sync.');
+      }
+    }
+    clearPendingOp(`weekly:${id}`);
     render();
+    showToast('Removed from your account calendar.');
   });
 
   // Founder Desk (strictly owner only)
@@ -1679,11 +2271,15 @@ function bindEvents() {
 }
 
 async function hydrateMember({ respectUrlCity = false } = {}) {
-  if (!state.user) return;
+  const uid = state.user?.id;
+  if (!uid) return;
+  const epoch = authEpoch;
   const [bundle, statusRes] = await Promise.all([
-    loadMemberBundle(state.user.id),
+    loadMemberBundle(uid),
     fetchCommunityStatus().catch(() => ({ data: null }))
   ]);
+  if (isStaleAuth(epoch, uid)) return;
+
   state.membership = bundle.membership;
   state.profile = bundle.profile;
   state.safetyStatus = bundle.safetyStatus;
@@ -1718,12 +2314,23 @@ async function hydrateMember({ respectUrlCity = false } = {}) {
         saveLocal('so_place', state.selectedPlace);
       }
     }
+  } else {
+    state.profileDraft = createEmptyProfileDraft();
   }
-  for (const p of bundle.plans) {
-    if (p.reference_id) {
-      state.savedIds.add(p.reference_id);
-      state.savedMap.set(p.reference_id, p.entry_id);
-    }
+
+  const cal = hydrateCalendarRows(bundle.plans);
+  state.savedIds = cal.savedIds;
+  state.savedMap = cal.savedMap;
+  state.weeklyIds = cal.weeklyIds;
+  state.weeklyMap = cal.weeklyMap;
+  state.personalPlans = cal.personalPlans;
+  state.homeGroup = cal.homeGroup;
+  state.homeGroupEntryId = cal.homeGroupEntryId;
+  state.calendarLoaded = !bundle.calendarError;
+  state.calendarLoadError = bundle.calendarError ? (bundle.calendarError.message || 'Could not load your synced calendar.') : '';
+  state.calendarPending = loadMemberPending(uid);
+  if (state.calendarPending.length > 0) {
+    applyPendingOverlay();
   }
 }
 
@@ -1750,9 +2357,14 @@ async function init() {
   state.listingStatus = statusRes;
 
   if (sessRes?.data?.session?.user) {
+    resetMemberState({ loadGuest: false });
     state.session = sessRes.data.session;
     state.user = sessRes.data.session.user;
+    currentAuthUserId = state.user.id;
     await hydrateMember({ respectUrlCity: hasUrlCity });
+  } else {
+    currentAuthUserId = null;
+    loadGuestCalendarState();
   }
 
   readRouteFromUrl();
@@ -1767,22 +2379,68 @@ async function init() {
     scrollToTopInstant();
   });
 
+  window.addEventListener('storage', async e => {
+    if (e.key !== 'so_auth_sync' && !(e.key && e.key.includes('auth-token') && !e.newValue)) return;
+    const { data } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
+    const nextUser = data?.session?.user || null;
+    const nextUid = nextUser?.id || null;
+    if (nextUid === currentAuthUserId) return;
+    if (!nextUser) {
+      currentAuthUserId = null;
+      state.session = null;
+      state.user = null;
+      resetMemberState({ loadGuest: true });
+      state.view = 'home';
+      syncUrlFromState(false);
+      render();
+      return;
+    }
+    resetMemberState({ loadGuest: false });
+    state.session = data.session;
+    state.user = nextUser;
+    currentAuthUserId = nextUid;
+    await hydrateMember({ respectUrlCity: new URLSearchParams(window.location.search).has('city') });
+    await loadAuthenticatedViews(true);
+    render();
+  });
+
   supabase.auth.onAuthStateChange(async (evt, session) => {
-    state.session = session;
-    state.user = session?.user || null;
+    const nextUser = session?.user || null;
+    const nextUid = nextUser?.id || null;
+    const identityChanged = nextUid !== currentAuthUserId;
+
     if (evt === 'PASSWORD_RECOVERY') {
+      if (identityChanged) resetMemberState({ loadGuest: !nextUser });
+      state.session = session;
+      state.user = nextUser;
+      currentAuthUserId = nextUid;
       state.view = 'app';
       state.modal = 'auth';
       state.authTab = 'newpass';
       render();
       return;
     }
-    if (state.user) {
-      await hydrateMember({ respectUrlCity: new URLSearchParams(window.location.search).has('city') });
-      await loadAuthenticatedViews(true);
-    } else {
-      resetMemberState();
+
+    if (!nextUser) {
+      currentAuthUserId = null;
+      state.session = null;
+      state.user = null;
+      resetMemberState({ loadGuest: true });
+      render();
+      return;
     }
+
+    if (identityChanged) {
+      resetMemberState({ loadGuest: false });
+    }
+    state.session = session;
+    state.user = nextUser;
+    currentAuthUserId = nextUid;
+    const epoch = authEpoch;
+    await hydrateMember({ respectUrlCity: new URLSearchParams(window.location.search).has('city') });
+    if (isStaleAuth(epoch, nextUid)) return;
+    await loadAuthenticatedViews(identityChanged);
+    if (isStaleAuth(epoch, nextUid)) return;
     render();
   });
 

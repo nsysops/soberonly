@@ -638,3 +638,79 @@ export function buildIcsContent({
   );
   return lines.join('\r\n');
 }
+
+function getZoneParts(utcDate, timeZone) {
+  const fmt = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23'
+  });
+  const map = Object.fromEntries(fmt.formatToParts(utcDate).map(p => [p.type, p.value]));
+  const rawHour = Number(map.hour);
+  return {
+    year: Number(map.year),
+    month: Number(map.month),
+    day: Number(map.day),
+    hour: rawHour === 24 ? 0 : rawHour,
+    minute: Number(map.minute),
+    second: Number(map.second)
+  };
+}
+
+// Convert a wall-clock date/time in sourceZone to an exact UTC Date,
+// completely independent of the browser/process local time zone.
+export function zonedWallTimeToUtc(isoDate, hhmm, sourceZone = 'America/Chicago') {
+  if (!isValidIsoDate(isoDate) || !isValidHhmm(hhmm)) return null;
+  try {
+    const [year, month, day] = isoDate.split('-').map(Number);
+    const [hour, minute] = hhmm.split(':').map(Number);
+    const targetWallMs = Date.UTC(year, month - 1, day, hour, minute, 0);
+    let guessMs = targetWallMs;
+    for (let i = 0; i < 3; i++) {
+      const p = getZoneParts(new Date(guessMs), sourceZone || 'America/Chicago');
+      const renderedWallMs = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+      const diff = targetWallMs - renderedWallMs;
+      guessMs += diff;
+      if (diff === 0) break;
+    }
+    const result = new Date(guessMs);
+    return Number.isNaN(result.getTime()) ? null : result;
+  } catch {
+    return null;
+  }
+}
+
+export function formatTravelTime({
+  isoDate,
+  hhmm,
+  sourceZone = 'America/Chicago',
+  targetZone,
+  targetCity = ''
+}) {
+  if (!targetZone) return '';
+  const instant = zonedWallTimeToUtc(isoDate, hhmm, sourceZone);
+  if (!instant) return '';
+  try {
+    const destParts = getZoneParts(instant, targetZone);
+    const destIso = `${String(destParts.year).padStart(4, '0')}-${String(destParts.month).padStart(2, '0')}-${String(destParts.day).padStart(2, '0')}`;
+    const timeLabel = new Intl.DateTimeFormat('en-US', {
+      timeZone: targetZone,
+      hour: 'numeric',
+      minute: '2-digit',
+      timeZoneName: 'short'
+    }).format(instant);
+    const prefix = targetCity ? `${targetCity}: ` : '';
+    if (destIso !== isoDate) {
+      return `${prefix}${formatShortDate(destIso)}, ${timeLabel}`;
+    }
+    return `${prefix}${timeLabel}`;
+  } catch {
+    return '';
+  }
+}
+

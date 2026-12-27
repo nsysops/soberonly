@@ -9,10 +9,13 @@ import {
   dayIndexFromIso,
   formatTime12,
   formatShortDate,
+  formatTravelTime,
   catPillClass,
   classifyEvent,
   resolveNextMeetingDate,
   eventOverlapsDate,
+  getCalendarSyncSummary,
+  readLegacyLocalCalendar,
   isFounder,
   getCity,
   allEvents
@@ -170,6 +173,7 @@ export function renderMemberApp() {
     const nowLocal = localNowParts(city.timeZone);
     const savedEvents = [];
     for (const id of state.savedIds) {
+      const meta = state.savedMap.get(id) || null;
       const ev = allEvents().find(x => x.id === id);
       if (ev) {
         const { cat, tag } = classifyEvent(ev);
@@ -184,10 +188,12 @@ export function renderMemberApp() {
           endDate: ev.endDate || ev.date,
           end: ev.end || '',
           time: ev.time || '',
+          zone: meta?.zone || city.timeZone || 'America/Chicago',
           tag,
           cat,
           isRecovery: cat === 'recovery',
-          dayIdx: null
+          dayIdx: null,
+          pending: state.calendarPending.some(op => op.opKey === `date:${id}` || op.opKey === `weekly:${id}`)
         });
         continue;
       }
@@ -203,10 +209,31 @@ export function renderMemberApp() {
           city: mt.city || '',
           date: nextDate,
           time: mt.time,
+          zone: meta?.zone || city.timeZone || 'America/Chicago',
           tag: mt.kind,
           cat: mt.kind,
           isRecovery: true,
-          dayIdx: mt.day
+          dayIdx: mt.day,
+          pending: state.calendarPending.some(op => op.opKey === `date:${id}` || op.opKey === `weekly:${id}`)
+        });
+        continue;
+      }
+      if (meta && (meta.title || meta.date)) {
+        savedEvents.push({
+          id,
+          title: meta.title || id,
+          when: meta.date ? `${formatShortDate(meta.date)}${meta.time ? `, ${formatTime12(meta.time)}` : ''}` : 'Saved',
+          place: meta.place || '',
+          address: '',
+          city: '',
+          date: meta.date || '',
+          time: meta.time || '',
+          zone: meta.zone || city.timeZone || 'America/Chicago',
+          tag: 'Saved item',
+          cat: 'social',
+          isRecovery: false,
+          dayIdx: null,
+          pending: state.calendarPending.some(op => op.opKey === `date:${id}` || op.opKey === `weekly:${id}`)
         });
       }
     }
@@ -214,6 +241,15 @@ export function renderMemberApp() {
     const alertsState = state.user ? state.calendarAlerts : null;
     const alertsEnabled = state.user ? Boolean(alertsState?.enabled) : state.calAlerts;
     const alertItems = Array.isArray(alertsState?.items) ? alertsState.items : [];
+    const syncSummary = getCalendarSyncSummary({
+      isSignedIn: Boolean(state.user),
+      loaded: state.calendarLoaded,
+      loadError: state.calendarLoadError,
+      pendingCount: state.calendarPending.length,
+      syncError: state.calendarSyncError
+    });
+    const showLegacyPrompt = Boolean(state.user && readLegacyLocalCalendar().hasLegacy);
+    const homeGroupPending = state.calendarPending.some(op => op.opKey === 'home_group');
 
     // Build 7-day My Week schedule merging saved dates, weekly repeats, personal plans, and confirmed/hosted crew outings.
     const weekDays = Array.from({ length: 7 }, (_, i) => {
@@ -223,19 +259,19 @@ export function renderMemberApp() {
       for (const ev of savedEvents) {
         const isWeekly = state.weeklyIds.has(ev.id);
         if (ev.dayIdx !== null) {
-          if (ev.dayIdx === dayIdx) rows.push({ title: ev.title, time: ev.time, place: ev.place, label: isWeekly ? 'Weekly meeting' : 'Saved meeting' });
+          if (ev.dayIdx === dayIdx) rows.push({ title: ev.title, time: ev.time, place: ev.place, zone: ev.zone || city.timeZone, label: isWeekly ? 'Weekly meeting' : 'Saved meeting' });
         } else if (eventOverlapsDate(ev, iso)) {
           const rowTime = ev.date === iso ? (ev.time || '00:00') : '00:00';
-          rows.push({ title: ev.title, time: rowTime, place: ev.place, label: ev.isRecovery ? 'Recovery event' : 'Saved event' });
+          rows.push({ title: ev.title, time: rowTime, place: ev.place, zone: ev.zone || city.timeZone, label: ev.isRecovery ? 'Recovery event' : 'Saved event' });
         }
       }
       for (const pp of personal) {
-        if (pp.date === iso) rows.push({ title: pp.title, time: pp.time || '12:00', place: pp.place || '', label: 'Personal plan' });
+        if (pp.date === iso) rows.push({ title: pp.title, time: pp.time || '12:00', place: pp.place || '', zone: pp.zone || city.timeZone, label: 'Personal plan' });
       }
       for (const crew of state.crewsList) {
         for (const o of (Array.isArray(crew.outings) ? crew.outings : [])) {
           if ((crew.mine || o.going) && !o.cancelled && String(o.starts || '').slice(0, 10) === iso) {
-            rows.push({ title: o.title, time: String(o.starts || '').slice(11, 16), place: o.place || '', label: 'Crew outing' });
+            rows.push({ title: o.title, time: String(o.starts || '').slice(11, 16), place: o.place || '', zone: 'America/Chicago', label: 'Crew outing' });
           }
         }
       }
@@ -243,17 +279,18 @@ export function renderMemberApp() {
       return { iso, rows };
     });
 
-    const formatDestTime = (iso, hhmm) => {
+    const formatDestTime = (iso, hhmm, sourceZone) => {
       if (!state.travelTrip || !hhmm) return '';
-      try {
-        const probe = new Date(`${iso}T${hhmm}:00`);
-        if (Number.isNaN(probe.getTime())) return '';
-        const localStr = new Intl.DateTimeFormat('en-US', { timeZone: state.travelTrip.zone, hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(probe);
-        return `${state.travelTrip.city}: ${localStr}`;
-      } catch {
-        return '';
-      }
+      return formatTravelTime({
+        isoDate: iso,
+        hhmm,
+        sourceZone: sourceZone || city.timeZone || 'America/Chicago',
+        targetZone: state.travelTrip.zone,
+        targetCity: state.travelTrip.city
+      });
     };
+
+    const isSyncWarning = syncSummary.status === 'pending' || syncSummary.status === 'error';
 
     body = `<div class="stack-md">
       ${state.travelTrip ? `
@@ -272,13 +309,35 @@ export function renderMemberApp() {
         </div>
       ` : ''}
 
+      ${showLegacyPrompt ? `
+        <div class="card" style="background:var(--amber-soft);border-color:#E7C37B">
+          <div class="row-between">
+            <div>
+              <p class="eyebrow" style="color:var(--amber)">Device storage</p>
+              <strong style="font-size:15px">Earlier device-only calendar items were found on this browser.</strong>
+              <p class="text-sm">Import them into your signed-in account or discard the old copies. They are never shown to guests or merged automatically.</p>
+            </div>
+            <div class="row-gap">
+              <button class="btn btn-sm btn-ink" id="import-legacy-cal-btn">Import to my account</button>
+              <button class="btn btn-sm btn-outline" id="discard-legacy-cal-btn">Discard old copies</button>
+            </div>
+          </div>
+        </div>
+      ` : ''}
+
       <div class="split">
         <div class="stack-md">
           <div class="card">
-            <p class="eyebrow eyebrow-sky">Private home group</p>
+            <div class="row-between">
+              <p class="eyebrow eyebrow-sky">Private home group</p>
+              ${homeGroupPending ? `<span class="pill pill-amber">Pending sync</span>` : ''}
+            </div>
             <h2 class="tight" style="font-size:21px;font-weight:800">Your home group</h2>
-            <p class="muted">Saved privately on your account. Never visible to other members.</p>
-            <input class="input" id="home-group-input" maxlength="80" value="${escapeHtml(state.homeGroup)}" placeholder="Example: Saturday Candlelight, Alano Club" />
+            <p class="muted">${state.user ? 'Saved privately on your account. Never visible to other members.' : 'Saved on this device only. Sign in to store it privately on your account.'}</p>
+            <div class="row-gap" style="align-items:stretch">
+              <input class="input" id="home-group-input" maxlength="80" value="${escapeHtml(state.homeGroup)}" placeholder="Example: Saturday Candlelight, Alano Club" style="flex:1;min-width:160px" />
+              <button type="button" class="btn btn-ink btn-sm" id="home-group-save-btn">Save</button>
+            </div>
             <div class="row-between" style="padding-top:12px;border-top:1px solid var(--soft)">
               <div><strong style="font-size:14px">Schedule alerts</strong><p class="muted">In-app notice when saved listings change</p></div>
               <input type="checkbox" class="switch" id="cal-alerts-toggle" ${alertsEnabled ? 'checked' : ''} />
@@ -296,9 +355,11 @@ export function renderMemberApp() {
               </div>
             ` : ''}
           </div>
-          <div class="card" style="background:var(--ink);color:#fff">
-            <p class="eyebrow eyebrow-gold">Sync status</p>
-            <p style="font-size:14px;font-weight:700">${state.user ? 'Synced with your SoberOnly account' : 'Saved on this device only. Sign in to sync across devices.'}</p>
+          <div class="card" style="${isSyncWarning ? 'background:var(--amber-soft);color:var(--ink);border-color:#E7C37B' : 'background:var(--ink);color:#fff'}">
+            <p class="eyebrow" style="${isSyncWarning ? 'color:var(--amber)' : 'color:var(--gold)'}">Sync status</p>
+            <p style="font-size:14px;font-weight:700">${escapeHtml(syncSummary.label)}</p>
+            ${syncSummary.detail ? `<p class="text-sm" style="${isSyncWarning ? '' : 'color:#D6D8E0'}">${escapeHtml(syncSummary.detail)}</p>` : ''}
+            ${syncSummary.canRetry ? `<div><button type="button" class="btn btn-sm btn-ink" id="retry-calendar-sync-btn">Retry sync now</button></div>` : ''}
           </div>
         </div>
 
@@ -327,7 +388,7 @@ export function renderMemberApp() {
                       <span class="pill pill-soft">${escapeHtml(r.label)}</span>
                     </div>
                     ${r.place ? `<p class="muted">${escapeHtml(r.place)}</p>` : ''}
-                    ${state.travelTrip ? `<p class="muted">${escapeHtml(formatDestTime(day.iso, r.time))}</p>` : ''}
+                    ${state.travelTrip ? `<p class="muted">${escapeHtml(formatDestTime(day.iso, r.time, r.zone))}</p>` : ''}
                   </div>
                 `).join('') : `<p class="muted">Nothing planned yet.</p>`}
               </div>`).join('')}
@@ -335,7 +396,10 @@ export function renderMemberApp() {
           ` : `
             ${personal.map(pp => `<div class="card">
               <div class="meta-row">
-                <span class="pill pill-mint">Personal plan</span>
+                <div class="row-gap">
+                  <span class="pill pill-mint">Personal plan</span>
+                  ${state.user && pp.synced === false ? `<span class="pill pill-amber">Pending sync</span>` : ''}
+                </div>
                 <span class="muted">${escapeHtml(formatShortDate(pp.date))} ${escapeHtml(formatTime12(pp.time))}</span>
               </div>
               <h3 class="tight" style="font-size:17px;font-weight:800">${escapeHtml(pp.title)}</h3>
@@ -348,7 +412,10 @@ export function renderMemberApp() {
               const rep = state.weeklyIds.has(ev.id);
               return `<div class="card">
                 <div class="meta-row">
-                  <span class="pill ${catPillClass(ev.cat)}">${escapeHtml(ev.tag)}</span>
+                  <div class="row-gap">
+                    <span class="pill ${catPillClass(ev.cat)}">${escapeHtml(ev.tag)}</span>
+                    ${state.user && ev.pending ? `<span class="pill pill-amber">Pending sync</span>` : ''}
+                  </div>
                   <span class="muted">${escapeHtml(ev.when)}</span>
                 </div>
                 <h3 class="tight" style="font-size:17px;font-weight:800">${escapeHtml(ev.title)}</h3>
@@ -486,7 +553,10 @@ export function renderMemberApp() {
         <div>
           <p class="field" style="margin-bottom:6px">Interests</p>
           <div class="chips">
-            ${PROFILE_INTERESTS.map(tag => `<button type="button" class="chip ${pd.interests?.includes(tag) ? 'active-sky' : ''}" data-prof-interest="${tag}">${tag}</button>`).join('')}
+            ${PROFILE_INTERESTS.map(tag => {
+              const selected = Boolean(pd.interests?.includes(tag));
+              return `<button type="button" class="chip ${selected ? 'active-sky' : ''}" data-prof-interest="${tag}" aria-pressed="${selected ? 'true' : 'false'}">${tag}</button>`;
+            }).join('')}
           </div>
         </div>
         <div class="row-between" style="padding:12px 14px;border-radius:12px;background:var(--paper);border:1px solid var(--line)">
@@ -586,7 +656,7 @@ export function renderMemberApp() {
           <div class="card stack-sm">
             <p class="eyebrow eyebrow-gold">Recognition</p>
             <h3 class="tight" style="font-size:18px;font-weight:800">Have a founding code?</h3>
-            <p class="muted">Enter the one-use code issued for this email address. Badges start hidden until you display them.</p>
+            <p class="muted">Enter the one-use code issued for this email address. Founding Member and Beta Tester badges default to visible once claimed, and you can change visibility anytime in Profile &amp; Privacy.</p>
             <form id="claim-code-form" class="row-gap" style="align-items:stretch">
               <input class="input" id="claim-code-input" required maxlength="64" pattern="[0-9a-f]{64}" autocomplete="off" autocapitalize="none" placeholder="64-character code" style="flex:1;min-width:160px" />
               <button type="submit" class="btn btn-ink btn-sm">Claim</button>

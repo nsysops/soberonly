@@ -15,8 +15,16 @@ import {
   buildFilteredSchedule,
   buildHeroHighlights,
   buildHomePreview,
-  buildIcsContent
+  buildIcsContent,
+  zonedWallTimeToUtc,
+  formatTravelTime
 } from './schedule.js';
+import {
+  hydrateCalendarRows,
+  queuePendingOp,
+  removePendingOp,
+  getCalendarSyncSummary
+} from './calendar-sync.js';
 
 export {
   DAY_NAMES,
@@ -31,7 +39,13 @@ export {
   buildFilteredSchedule,
   buildHeroHighlights,
   buildHomePreview,
-  buildIcsContent
+  buildIcsContent,
+  zonedWallTimeToUtc,
+  formatTravelTime,
+  hydrateCalendarRows,
+  queuePendingOp,
+  removePendingOp,
+  getCalendarSyncSummary
 };
 
 // Exact original SoberOnly sun-with-a-path SVG geometry from soberonly.com/mark.svg
@@ -120,6 +134,79 @@ export function catPillClass(cat) {
 const DEFAULT_PLACE = { name: 'Omaha', state: 'NE', confirmed: true };
 const savedPlace = loadLocal('so_place', null);
 
+export const GUEST_KEYS = {
+  saved: 'so_guest_saved',
+  weekly: 'so_guest_weekly',
+  plans: 'so_guest_plans',
+  homeGroup: 'so_guest_home_group'
+};
+
+export const LEGACY_KEYS = {
+  saved: 'so_saved',
+  weekly: 'so_weekly',
+  plans: 'so_personal_plans',
+  homeGroup: 'so_home_group'
+};
+
+export function createEmptyProfileDraft() {
+  return {
+    handle: '',
+    displayName: '',
+    city: '',
+    bio: '',
+    interests: [],
+    discoverable: false,
+    showFounding: true,
+    showTester: true,
+    showOriginal: false,
+    sobrietyDate: '',
+    displayMode: 'duration',
+    sobrietyVisibility: 'private',
+    sharingConfirmed: false
+  };
+}
+
+function removeLocal(key) {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // Ignore storage restrictions
+  }
+}
+
+export function readLegacyLocalCalendar() {
+  const savedIds = loadLocal(LEGACY_KEYS.saved, []);
+  const weeklyIds = loadLocal(LEGACY_KEYS.weekly, []);
+  const personalPlans = loadLocal(LEGACY_KEYS.plans, []);
+  const homeGroup = loadLocal(LEGACY_KEYS.homeGroup, '');
+  const safeSaved = Array.isArray(savedIds) ? savedIds : [];
+  const safeWeekly = Array.isArray(weeklyIds) ? weeklyIds : [];
+  const safePlans = Array.isArray(personalPlans) ? personalPlans : [];
+  const safeGroup = typeof homeGroup === 'string' ? homeGroup.trim() : '';
+  const hasLegacy = safeSaved.length > 0 || safeWeekly.length > 0 || safePlans.length > 0 || Boolean(safeGroup);
+  return { hasLegacy, savedIds: safeSaved, weeklyIds: safeWeekly, personalPlans: safePlans, homeGroup: safeGroup };
+}
+
+export function clearLegacyLocalCalendar() {
+  removeLocal(LEGACY_KEYS.saved);
+  removeLocal(LEGACY_KEYS.weekly);
+  removeLocal(LEGACY_KEYS.plans);
+  removeLocal(LEGACY_KEYS.homeGroup);
+}
+
+export function loadMemberPending(userId) {
+  if (!userId) return [];
+  const list = loadLocal(`so_member_pending_${userId}`, []);
+  return Array.isArray(list) ? list : [];
+}
+
+export function saveMemberPending(userId, list) {
+  if (!userId) return;
+  const safe = Array.isArray(list) ? list : [];
+  if (safe.length === 0) removeLocal(`so_member_pending_${userId}`);
+  else saveLocal(`so_member_pending_${userId}`, safe);
+}
+
 export const state = {
   view: 'home', // 'home' | 'explore' | 'social' | 'cities' | 'app'
   socialSub: 'company', // 'company' | 'crews' | 'milestones'
@@ -143,9 +230,10 @@ export const state = {
   lfc: loadLocal('so_lfc', []),
   inbox: loadLocal('so_inbox', []),
   votes: loadLocal('so_votes', {}),
-  savedIds: new Set(loadLocal('so_saved', [])),
+  savedIds: new Set(loadLocal(GUEST_KEYS.saved, [])),
   savedMap: new Map(),
-  weeklyIds: new Set(loadLocal('so_weekly', [])),
+  weeklyIds: new Set(loadLocal(GUEST_KEYS.weekly, [])),
+  weeklyMap: new Map(),
   joinedLfc: new Set(loadLocal('so_joined_lfc', [])),
   cheered: {},
   digestInterests: new Set(['Nightlife', 'Coffee', 'Outdoors']),
@@ -163,9 +251,14 @@ export const state = {
   calAlerts: true,
   calendarSub: 'list', // 'list' | 'week'
   calendarAlerts: null,
-  personalPlans: loadLocal('so_personal_plans', []),
+  personalPlans: loadLocal(GUEST_KEYS.plans, []),
   travelTrip: null,
-  homeGroup: loadLocal('so_home_group', ''),
+  homeGroup: loadLocal(GUEST_KEYS.homeGroup, ''),
+  homeGroupEntryId: null,
+  calendarLoaded: false,
+  calendarLoadError: '',
+  calendarSyncError: '',
+  calendarPending: [],
   backupReviewer: false,
   orgVerified: false,
   // Live signed-in data (zero fictional defaults)
@@ -203,23 +296,33 @@ export const state = {
   membership: null,
   profile: null,
   safetyStatus: null,
-  profileDraft: {
-    handle: '',
-    displayName: '',
-    city: '',
-    bio: '',
-    interests: [],
-    discoverable: false,
-    showFounding: true,
-    showTester: true,
-    showOriginal: false,
-    sobrietyDate: '',
-    displayMode: 'duration',
-    sobrietyVisibility: 'private',
-    sharingConfirmed: false
-  },
+  profileDraft: createEmptyProfileDraft(),
   lfcPresetEvent: ''
 };
+
+export function loadGuestCalendarState() {
+  state.savedIds = new Set(loadLocal(GUEST_KEYS.saved, []));
+  state.savedMap = new Map();
+  state.weeklyIds = new Set(loadLocal(GUEST_KEYS.weekly, []));
+  state.weeklyMap = new Map();
+  const plans = loadLocal(GUEST_KEYS.plans, []);
+  state.personalPlans = Array.isArray(plans) ? plans : [];
+  const hg = loadLocal(GUEST_KEYS.homeGroup, '');
+  state.homeGroup = typeof hg === 'string' ? hg : '';
+  state.homeGroupEntryId = null;
+  state.calendarPending = [];
+  state.calendarLoaded = false;
+  state.calendarLoadError = '';
+  state.calendarSyncError = '';
+}
+
+export function saveGuestCalendarState() {
+  if (state.user) return;
+  saveLocal(GUEST_KEYS.saved, [...state.savedIds]);
+  saveLocal(GUEST_KEYS.weekly, [...state.weeklyIds]);
+  saveLocal(GUEST_KEYS.plans, state.personalPlans);
+  saveLocal(GUEST_KEYS.homeGroup, state.homeGroup);
+}
 
 export function isFounder() {
   return Boolean(state.user && state.membership?.is_active && state.membership?.founder);

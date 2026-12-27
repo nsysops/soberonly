@@ -522,7 +522,9 @@ export function renderModal() {
       'UTC'
     ];
     const current = state.travelTrip;
+    const selectedPreset = presets.find(([label]) => label === current?.city) || presets[0];
     const isCustom = Boolean(current && !presets.some(([label]) => label === current.city));
+    const activeZone = isCustom ? (current?.zone || 'America/Chicago') : selectedPreset[1];
     return `<div class="modal-backdrop" data-backdrop>
       <div class="modal-card" role="dialog" aria-modal="true">
         <div class="modal-head">
@@ -536,13 +538,14 @@ export function renderModal() {
               <option value="custom" ${isCustom ? 'selected' : ''}>Another city</option>
             </select>
           </label>
+          <p class="muted" id="travel-preset-zone" ${isCustom ? 'hidden' : ''}>Time zone: ${escapeHtml(activeZone.replace(/_/g, ' '))}</p>
           <div id="travel-custom-fields" class="stack-sm" ${isCustom ? '' : 'hidden'}>
             <label class="field">City name
               <input class="input input-paper" id="travel-city-name" maxlength="70" value="${escapeHtml(isCustom ? current.city : '')}" placeholder="City, State" />
             </label>
             <label class="field">Time zone
               <select class="select" id="travel-zone">
-                ${zones.map(z => `<option value="${z}" ${current?.zone === z ? 'selected' : ''}>${z.replace(/_/g, ' ')}</option>`).join('')}
+                ${zones.map(z => `<option value="${z}" ${activeZone === z ? 'selected' : ''}>${z.replace(/_/g, ' ')}</option>`).join('')}
               </select>
             </label>
           </div>

@@ -8,7 +8,9 @@ import {
   buildHeroHighlights,
   buildHomePreview,
   buildIcsContent,
-  shiftIsoDate
+  shiftIsoDate,
+  zonedWallTimeToUtc,
+  formatTravelTime
 } from '../src/schedule.js';
 
 const NOW_SUN_DEC27 = {
@@ -368,3 +370,46 @@ test('buildHeroHighlights switches between today and upcoming honestly', () => {
   assert.equal(preview.length, 3);
   assert.equal(preview[0].id, 'ev-opl-writing-club-20261227');
 });
+
+test('Member QA #3: Travel mode converts Omaha CST wall time accurately regardless of browser timezone', () => {
+  // Dec 28, 2026 2:25 PM CST (UTC-6) = 20:25 UTC
+  const instant = zonedWallTimeToUtc('2026-12-28', '14:25', 'America/Chicago');
+  assert.equal(instant.toISOString(), '2026-12-28T20:25:00.000Z');
+
+  assert.equal(
+    formatTravelTime({ isoDate: '2026-12-28', hhmm: '14:25', sourceZone: 'America/Chicago', targetZone: 'America/Denver', targetCity: 'Denver, CO' }),
+    'Denver, CO: 1:25 PM MST'
+  );
+  assert.equal(
+    formatTravelTime({ isoDate: '2026-12-28', hhmm: '14:25', sourceZone: 'America/Chicago', targetZone: 'America/Los_Angeles', targetCity: 'Los Angeles, CA' }),
+    'Los Angeles, CA: 12:25 PM PST'
+  );
+
+  // Midnight crossing forward: Dec 28 11:30 PM CST -> Dec 29 12:30 AM EST
+  assert.equal(
+    formatTravelTime({ isoDate: '2026-12-28', hhmm: '23:30', sourceZone: 'America/Chicago', targetZone: 'America/New_York', targetCity: 'New York, NY' }),
+    'New York, NY: Tue, Dec 29, 12:30 AM EST'
+  );
+
+  // Midnight crossing backward: Dec 29 12:30 AM CST -> Dec 28 10:30 PM PST
+  assert.equal(
+    formatTravelTime({ isoDate: '2026-12-29', hhmm: '00:30', sourceZone: 'America/Chicago', targetZone: 'America/Los_Angeles', targetCity: 'Los Angeles, CA' }),
+    'Los Angeles, CA: Mon, Dec 28, 10:30 PM PST'
+  );
+
+  // DST summer check: Omaha CDT (UTC-5) vs Phoenix MST (UTC-7, no DST) = 2-hour diff
+  assert.equal(
+    formatTravelTime({ isoDate: '2027-07-15', hhmm: '14:25', sourceZone: 'America/Chicago', targetZone: 'America/Phoenix', targetCity: 'Phoenix, AZ' }),
+    'Phoenix, AZ: 12:25 PM MST'
+  );
+
+  // DST winter check: Omaha CST (UTC-6) vs Phoenix MST (UTC-7) = 1-hour diff
+  assert.equal(
+    formatTravelTime({ isoDate: '2026-12-28', hhmm: '14:25', sourceZone: 'America/Chicago', targetZone: 'America/Phoenix', targetCity: 'Phoenix, AZ' }),
+    'Phoenix, AZ: 1:25 PM MST'
+  );
+
+  assert.equal(zonedWallTimeToUtc('', '14:25', 'America/Chicago'), null);
+  assert.equal(formatTravelTime({ isoDate: '2026-12-28', hhmm: '14:25', targetZone: '' }), '');
+});
+
