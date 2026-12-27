@@ -5,6 +5,8 @@ import {
   escapeHtml,
   avatarHtml,
   localNowParts,
+  shiftIsoDate,
+  dayIndexFromIso,
   formatTime12,
   formatShortDate,
   catPillClass,
@@ -162,52 +164,165 @@ export function renderMemberApp() {
       </div>`;
     }
   } else if (state.appSub === 'calendar') {
+    const nowLocal = localNowParts(city.timeZone);
     const savedEvents = [];
     for (const id of state.savedIds) {
       const ev = allEvents().find(x => x.id === id);
-      if (ev) { savedEvents.push({ id: ev.id, title: ev.title, when: `${formatShortDate(ev.date)} ${formatTime12(ev.time)}`, place: ev.place, date: ev.date, time: ev.time, tag: ev.social || ev.kind, cat: 'social' }); continue; }
+      if (ev) { savedEvents.push({ id: ev.id, title: ev.title, when: `${formatShortDate(ev.date)} ${formatTime12(ev.time)}`, place: ev.place, date: ev.date, time: ev.time || '12:00', tag: ev.social || ev.kind, cat: 'social', dayIdx: null }); continue; }
       const mt = state.meetings.find(x => x.id === id);
-      if (mt) savedEvents.push({ id: mt.id, title: mt.title, when: `${mt.dayName} ${formatTime12(mt.time)}`, place: mt.place, date: localNowParts(city.timeZone).isoDate, time: mt.time, tag: mt.kind, cat: mt.kind });
+      if (mt) savedEvents.push({ id: mt.id, title: mt.title, when: `${mt.dayName} ${formatTime12(mt.time)}`, place: mt.place, date: nowLocal.isoDate, time: mt.time, tag: mt.kind, cat: mt.kind, dayIdx: mt.day });
     }
-    body = `<div class="split">
-      <div class="stack-md">
-        <div class="card">
-          <p class="eyebrow eyebrow-sky">Private home group</p>
-          <h2 class="tight" style="font-size:21px;font-weight:800">Your home group</h2>
-          <p class="muted">Saved privately on your account. Never visible to other members.</p>
-          <input class="input" id="home-group-input" maxlength="80" value="${escapeHtml(state.homeGroup)}" placeholder="Example: Saturday Candlelight, Alano Club" />
-          <div class="row-between" style="padding-top:12px;border-top:1px solid var(--soft)">
-            <div><strong style="font-size:14px">Calendar alerts</strong><p class="muted">In-app notice when saved listings change</p></div>
-            <input type="checkbox" class="switch" id="cal-alerts-toggle" ${state.calAlerts ? 'checked' : ''} />
+    const personal = Array.isArray(state.personalPlans) ? state.personalPlans : [];
+    const alertsState = state.user ? state.calendarAlerts : null;
+    const alertsEnabled = state.user ? Boolean(alertsState?.enabled) : state.calAlerts;
+    const alertItems = Array.isArray(alertsState?.items) ? alertsState.items : [];
+
+    // Build 7-day My Week schedule merging saved dates, weekly repeats, personal plans, and confirmed/hosted crew outings.
+    const weekDays = Array.from({ length: 7 }, (_, i) => {
+      const iso = shiftIsoDate(nowLocal.isoDate, i);
+      const dayIdx = dayIndexFromIso(iso);
+      const rows = [];
+      for (const ev of savedEvents) {
+        const isWeekly = state.weeklyIds.has(ev.id);
+        if (ev.dayIdx !== null) {
+          if (ev.dayIdx === dayIdx) rows.push({ title: ev.title, time: ev.time, place: ev.place, label: isWeekly ? 'Weekly meeting' : 'Saved meeting' });
+        } else if (ev.date === iso) {
+          rows.push({ title: ev.title, time: ev.time, place: ev.place, label: 'Saved event' });
+        }
+      }
+      for (const pp of personal) {
+        if (pp.date === iso) rows.push({ title: pp.title, time: pp.time || '12:00', place: pp.place || '', label: 'Personal plan' });
+      }
+      for (const crew of state.crewsList) {
+        for (const o of (Array.isArray(crew.outings) ? crew.outings : [])) {
+          if ((crew.mine || o.going) && !o.cancelled && String(o.starts || '').slice(0, 10) === iso) {
+            rows.push({ title: o.title, time: String(o.starts || '').slice(11, 16), place: o.place || '', label: 'Crew outing' });
+          }
+        }
+      }
+      rows.sort((a, b) => String(a.time || '').localeCompare(String(b.time || '')));
+      return { iso, rows };
+    });
+
+    const formatDestTime = (iso, hhmm) => {
+      if (!state.travelTrip || !hhmm) return '';
+      try {
+        const probe = new Date(`${iso}T${hhmm}:00`);
+        if (Number.isNaN(probe.getTime())) return '';
+        const localStr = new Intl.DateTimeFormat('en-US', { timeZone: state.travelTrip.zone, hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(probe);
+        return `${state.travelTrip.city}: ${localStr}`;
+      } catch {
+        return '';
+      }
+    };
+
+    body = `<div class="stack-md">
+      ${state.travelTrip ? `
+        <div class="card" style="background:var(--sky-soft,#EEF3FF);border-color:#B7C9FA">
+          <div class="row-between">
+            <div>
+              <p class="eyebrow eyebrow-sky">Travel mode active</p>
+              <strong style="font-size:16px">${escapeHtml(state.travelTrip.city)}</strong>
+              <p class="muted">Local time: ${escapeHtml(new Intl.DateTimeFormat('en-US', { timeZone: state.travelTrip.zone, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(new Date()))}</p>
+            </div>
+            <div class="row-gap">
+              <button class="btn btn-sm btn-outline" data-open-modal="travel">Change city</button>
+              <button class="btn btn-sm btn-ink" data-end-travel>Return to ${escapeHtml(city.short)}</button>
+            </div>
           </div>
         </div>
-        <div class="card" style="background:var(--ink);color:#fff">
-          <p class="eyebrow eyebrow-gold">Sync status</p>
-          <p style="font-size:14px;font-weight:700">${state.user ? 'Synced with your SoberOnly account' : 'Saved on this device only. Sign in to sync across devices.'}</p>
-        </div>
-      </div>
+      ` : ''}
 
-      <div class="stack-sm">
-        <div class="row-between">
-          <h2 class="tight" style="font-size:24px;font-weight:800">My Calendar (${savedEvents.length})</h2>
-          <button class="btn btn-outline btn-sm" data-view="explore">+ Add plans</button>
+      <div class="split">
+        <div class="stack-md">
+          <div class="card">
+            <p class="eyebrow eyebrow-sky">Private home group</p>
+            <h2 class="tight" style="font-size:21px;font-weight:800">Your home group</h2>
+            <p class="muted">Saved privately on your account. Never visible to other members.</p>
+            <input class="input" id="home-group-input" maxlength="80" value="${escapeHtml(state.homeGroup)}" placeholder="Example: Saturday Candlelight, Alano Club" />
+            <div class="row-between" style="padding-top:12px;border-top:1px solid var(--soft)">
+              <div><strong style="font-size:14px">Schedule alerts</strong><p class="muted">In-app notice when saved listings change</p></div>
+              <input type="checkbox" class="switch" id="cal-alerts-toggle" ${alertsEnabled ? 'checked' : ''} />
+            </div>
+            ${state.user && alertsEnabled ? `
+              <div style="padding-top:10px;border-top:1px solid var(--soft)" class="stack-sm">
+                ${alertItems.length ? alertItems.map(({ item }) => `
+                  <div class="card card-paper" style="padding:10px;gap:4px">
+                    <strong style="font-size:13px">${escapeHtml(item?.title || item?.id || 'Saved plan')}</strong>
+                    <p class="muted">${item?.type === 'skip' ? (item.cancelled ? `Cancelled on ${escapeHtml(item.date)}` : `Reinstated on ${escapeHtml(item.date)}`) : item?.withdrawn ? 'Withdrawn by organizer' : 'Details updated'}</p>
+                    ${item?.url ? `<a href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer" style="font-size:12px;font-weight:700;color:var(--sky)">Check organizer</a>` : ''}
+                  </div>
+                `).join('') + `<button class="btn btn-sm btn-outline" data-ack-alerts="${Number(alertsState?.revision || 0)}">Mark these reviewed</button>`
+                : `<p class="muted">No new changes to saved dates, weekly repeats, or home groups.</p>`}
+              </div>
+            ` : ''}
+          </div>
+          <div class="card" style="background:var(--ink);color:#fff">
+            <p class="eyebrow eyebrow-gold">Sync status</p>
+            <p style="font-size:14px;font-weight:700">${state.user ? 'Synced with your SoberOnly account' : 'Saved on this device only. Sign in to sync across devices.'}</p>
+          </div>
         </div>
-        ${savedEvents.length ? savedEvents.map(ev => {
-          const rep = state.weeklyIds.has(ev.id);
-          return `<div class="card">
-            <div class="meta-row">
-              <span class="pill ${catPillClass(ev.cat)}">${escapeHtml(ev.tag)}</span>
-              <span class="muted">${escapeHtml(ev.when)}</span>
+
+        <div class="stack-sm">
+          <div class="row-between">
+            <h2 class="tight" style="font-size:24px;font-weight:800">My Calendar (${savedEvents.length + personal.length})</h2>
+            <div class="row-gap">
+              <button class="btn btn-outline btn-sm" data-open-modal="travel">Travel mode</button>
+              <button class="btn btn-ink btn-sm" data-open-modal="plan">+ Personal plan</button>
+              <button class="btn btn-outline btn-sm" data-view="explore">Explore</button>
             </div>
-            <h3 class="tight" style="font-size:17px;font-weight:800">${escapeHtml(ev.title)}</h3>
-            <p class="text-sm">${escapeHtml(ev.place)}</p>
-            <div class="row-gap" style="margin-top:6px">
-              <button class="btn btn-sm ${rep ? 'btn-mint' : 'btn-outline'}" data-toggle-weekly="${escapeHtml(ev.id)}">${rep ? 'Repeats weekly' : 'Repeat weekly'}</button>
-              <button class="btn btn-sm btn-ink" data-ics-saved="${escapeHtml(ev.id)}">Reminder .ics</button>
-              <button class="btn-danger-ghost" data-remove-saved="${escapeHtml(ev.id)}">Remove</button>
+          </div>
+          <div class="chips">
+            <button class="chip ${state.calendarSub === 'list' ? 'active-ink' : ''}" data-cal-sub="list">Saved list</button>
+            <button class="chip ${state.calendarSub === 'week' ? 'active-ink' : ''}" data-cal-sub="week">My Week</button>
+          </div>
+
+          ${state.calendarSub === 'week' ? `
+            <div class="stack-sm">
+              ${weekDays.map(day => `<div class="card" style="padding:14px;gap:8px">
+                <strong style="font-size:15px">${escapeHtml(formatShortDate(day.iso))}</strong>
+                ${day.rows.length ? day.rows.map(r => `
+                  <div style="padding-top:6px;border-top:1px solid var(--soft)">
+                    <div class="row-between">
+                      <strong style="font-size:13px">${escapeHtml(formatTime12(r.time))} | ${escapeHtml(r.title)}</strong>
+                      <span class="pill pill-soft">${escapeHtml(r.label)}</span>
+                    </div>
+                    ${r.place ? `<p class="muted">${escapeHtml(r.place)}</p>` : ''}
+                    ${state.travelTrip ? `<p class="muted">${escapeHtml(formatDestTime(day.iso, r.time))}</p>` : ''}
+                  </div>
+                `).join('') : `<p class="muted">Nothing planned yet.</p>`}
+              </div>`).join('')}
             </div>
-          </div>`;
-        }).join('') : `<div class="card"><p class="text-sm">No saved plans yet. Tap Save on any event or meeting to add it privately here.</p></div>`}
+          ` : `
+            ${personal.map(pp => `<div class="card">
+              <div class="meta-row">
+                <span class="pill pill-mint">Personal plan</span>
+                <span class="muted">${escapeHtml(formatShortDate(pp.date))} ${escapeHtml(formatTime12(pp.time))}</span>
+              </div>
+              <h3 class="tight" style="font-size:17px;font-weight:800">${escapeHtml(pp.title)}</h3>
+              ${pp.place ? `<p class="text-sm">${escapeHtml(pp.place)}</p>` : ''}
+              <div class="row-gap" style="margin-top:6px">
+                <button class="btn-danger-ghost" data-remove-personal="${escapeHtml(pp.id)}">Remove</button>
+              </div>
+            </div>`).join('')}
+            ${savedEvents.length ? savedEvents.map(ev => {
+              const rep = state.weeklyIds.has(ev.id);
+              return `<div class="card">
+                <div class="meta-row">
+                  <span class="pill ${catPillClass(ev.cat)}">${escapeHtml(ev.tag)}</span>
+                  <span class="muted">${escapeHtml(ev.when)}</span>
+                </div>
+                <h3 class="tight" style="font-size:17px;font-weight:800">${escapeHtml(ev.title)}</h3>
+                <p class="text-sm">${escapeHtml(ev.place)}</p>
+                <div class="row-gap" style="margin-top:6px">
+                  <button class="btn btn-sm ${rep ? 'btn-mint' : 'btn-outline'}" data-toggle-weekly="${escapeHtml(ev.id)}">${rep ? 'Repeats weekly' : 'Repeat weekly'}</button>
+                  <button class="btn btn-sm btn-ink" data-ics-saved="${escapeHtml(ev.id)}">Reminder .ics</button>
+                  <button class="btn-danger-ghost" data-remove-saved="${escapeHtml(ev.id)}">Remove</button>
+                </div>
+              </div>`;
+            }).join('') : (!personal.length ? `<div class="card"><p class="text-sm">No saved plans yet. Tap Save on any event or meeting, or click Personal plan to add your own.</p></div>` : '')}
+          `}
+        </div>
       </div>
     </div>`;
   } else if (state.appSub === 'contribute') {
@@ -274,6 +389,39 @@ export function renderMemberApp() {
         </div>
         <a href="${SOCIAL_LINKS.facebook}" target="_blank" rel="noopener noreferrer" class="btn btn-sky btn-sm">Open Facebook Page</a>
       </div>
+
+      ${state.user ? (() => {
+        const org = state.organizersData;
+        const reqs = Array.isArray(org?.requests) ? org.requests : [];
+        const listings = Array.isArray(org?.listings) ? org.listings : [];
+        const available = listings.filter(x => !reqs.some(r => r.event_key === `event:${x.id}` && r.status !== 'expired'));
+        return `<div class="card stack-sm" style="padding:22px">
+          <div>
+            <p class="eyebrow eyebrow-gold">Official organizer updates</p>
+            <h3 class="tight" style="font-size:18px;font-weight:800">Manage an eligible public event</h3>
+            <p class="muted">Request verified editor access for one public event. Verification uses the organization's published contact details.</p>
+          </div>
+          ${reqs.map(r => `
+            <div class="row-between" style="padding-top:8px;border-top:1px solid var(--soft)">
+              <div>
+                <strong style="font-size:14px">${escapeHtml(r.item?.title || r.event_key)}</strong>
+                <p class="muted">Status: ${escapeHtml(r.status)}</p>
+              </div>
+              <button class="btn-danger-ghost" data-org-op="revoke_editor" data-org-id="${escapeHtml(r.id)}" data-org-rev="${Number(r.revision || 1)}">Withdraw</button>
+            </div>
+          `).join('')}
+          ${available.length ? `
+            <div class="stack-sm" style="padding-top:8px;border-top:1px solid var(--soft)">
+              ${available.slice(0, 6).map(e => `
+                <div class="row-between">
+                  <div style="min-width:0"><strong style="font-size:13px" class="truncate">${escapeHtml(e.title)}</strong><p class="muted">${escapeHtml(e.date || '')}</p></div>
+                  <button class="btn btn-sm btn-outline" data-claim-event="${escapeHtml(e.id)}">Request access</button>
+                </div>
+              `).join('')}
+            </div>
+          ` : (!reqs.length ? `<p class="muted">No eligible events waiting for organizer access right now.</p>` : '')}
+        </div>`;
+      })() : ''}
     </div>`;
   } else if (state.appSub === 'profile') {
     const pd = state.profileDraft;
@@ -378,6 +526,35 @@ export function renderMemberApp() {
           </div>
         ` : ''}
 
+        ${state.user && (hasFounding || hasTester || hasOriginal) ? `
+          <div class="card stack-sm">
+            <p class="eyebrow eyebrow-gold">Early member voice</p>
+            <h3 class="tight" style="font-size:18px;font-weight:800">Shape what comes next</h3>
+            <p class="muted">Vote on the next priority. Your latest vote replaces any earlier vote.</p>
+            <form id="feature-vote-form" class="row-gap" style="align-items:stretch">
+              <select class="select" id="feature-vote-choice" style="flex:1;min-width:140px">
+                <option value="Activities">Activities</option>
+                <option value="Crews">Crews</option>
+                <option value="Travel">Travel</option>
+                <option value="Reminders">Reminders</option>
+              </select>
+              <button type="submit" class="btn btn-ink btn-sm">Save vote</button>
+            </form>
+          </div>
+        ` : ''}
+
+        ${state.user && !founder && !hasFounding && !hasTester && !hasOriginal ? `
+          <div class="card stack-sm">
+            <p class="eyebrow eyebrow-gold">Recognition</p>
+            <h3 class="tight" style="font-size:18px;font-weight:800">Have a founding code?</h3>
+            <p class="muted">Enter the one-use code issued for this email address. Badges start hidden until you display them.</p>
+            <form id="claim-code-form" class="row-gap" style="align-items:stretch">
+              <input class="input" id="claim-code-input" required maxlength="64" pattern="[0-9a-f]{64}" autocomplete="off" autocapitalize="none" placeholder="64-character code" style="flex:1;min-width:160px" />
+              <button type="submit" class="btn btn-ink btn-sm">Claim</button>
+            </form>
+          </div>
+        ` : ''}
+
         <div class="card">
           <p class="eyebrow" style="color:var(--ink-3)">Safety &amp; account access</p>
           <h3 class="tight" style="font-size:18px;font-weight:800">Manage your account</h3>
@@ -475,6 +652,21 @@ export function renderMemberApp() {
               <button class="btn btn-sm btn-outline" data-founder-appeal="uphold" data-appeal-id="${escapeHtml(x.id)}">Keep suspended</button>
             </div>
           </div>`).join('') : `<div class="card"><p class="muted">No appeals waiting.</p></div>`}
+
+          ${(() => {
+            const orgReqs = Array.isArray(state.organizersData?.requests) ? state.organizersData.requests : [];
+            return `<h3 class="tight" style="font-size:19px;font-weight:800;margin-top:8px">Organizer requests (${orgReqs.length})</h3>
+            ${orgReqs.length ? orgReqs.map(r => `<div class="card">
+              <div class="meta-row"><span class="pill pill-soft">${escapeHtml(r.status)}</span><span class="muted">@${escapeHtml(r.handle)}</span></div>
+              <strong>${escapeHtml(r.item?.title || r.event_key)}</strong>
+              <div class="row-gap" style="margin-top:6px">
+                ${r.status === 'pending' ? `<button class="btn btn-sm btn-mint" data-org-op="approve_editor" data-org-id="${escapeHtml(r.id)}" data-org-rev="${Number(r.revision || 1)}">Confirm verification</button>` : ''}
+                ${r.status === 'verified' && r.proposal ? `<button class="btn btn-sm btn-sun" data-org-op="publish_edit" data-org-id="${escapeHtml(r.id)}" data-org-rev="${Number(r.revision || 1)}">Approve &amp; publish</button>
+                <button class="btn btn-sm btn-outline" data-org-op="reject_edit" data-org-id="${escapeHtml(r.id)}" data-org-rev="${Number(r.revision || 1)}">Reject</button>` : ''}
+                <button class="btn-danger-ghost" data-org-op="revoke_editor" data-org-id="${escapeHtml(r.id)}" data-org-rev="${Number(r.revision || 1)}">Revoke</button>
+              </div>
+            </div>`).join('') : `<div class="card"><p class="muted">No organizer requests.</p></div>`}`;
+          })()}
         </div>
 
         <div class="stack-sm">

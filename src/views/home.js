@@ -1,4 +1,5 @@
 import { APP_STORES, SOCIAL_LINKS } from '../config.js';
+import { EXAMPLE_LFC_PREVIEWS } from '../data/seed.js';
 import {
   state,
   logoSvg,
@@ -176,15 +177,31 @@ export function renderHome() {
           }).join('')}
         </div>
       ` : `
-        <div class="card card-paper" style="flex-direction:row;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;padding:18px 20px">
-          <div style="max-width:560px">
-            <strong style="font-size:15px">No public company posts yet in ${escapeHtml(city.short)}.</strong>
-            <p class="text-sm" style="margin-top:2px">Friends can share Free Tonight availability and Go Together invites privately inside the Member App.</p>
-          </div>
-          <div class="row-gap">
-            <button class="btn btn-sky btn-sm" data-view="app" data-sub="people">Open People</button>
-            <button class="btn btn-outline btn-sm" data-open-modal="lfc">Draft a post</button>
-          </div>
+        <p class="muted" style="margin-bottom:10px">Example layouts below show how plans appear. They clear automatically once real posts are added.</p>
+        <div class="h-strip">
+          ${EXAMPLE_LFC_PREVIEWS.map(p => `
+            <article class="card card-paper lift" style="padding:16px;gap:8px">
+              <div class="row-between" style="flex-wrap:nowrap">
+                <div class="row-gap" style="flex-wrap:nowrap;min-width:0">
+                  ${avatarHtml(p.initial, p.color, 34, '#F7F5F0')}
+                  <div style="min-width:0">
+                    <p style="font-size:14px;font-weight:800" class="truncate">${escapeHtml(p.label)}</p>
+                    <p class="muted truncate">${escapeHtml(city.short)}</p>
+                  </div>
+                </div>
+                <span class="pill pill-amber">Example</span>
+              </div>
+              <div>
+                <p style="font-size:12px;font-weight:800;color:var(--sky)" class="truncate">${escapeHtml(p.event)}</p>
+                <p class="muted truncate">${escapeHtml(p.when)}</p>
+              </div>
+              <p class="text-sm">${escapeHtml(p.note)}</p>
+              <div class="meta-row" style="margin-top:auto;padding-top:10px;border-top:1px solid var(--line)">
+                <span style="font-weight:700;color:var(--ink-2)">${escapeHtml(p.spotsLabel)}</span>
+                <button class="btn btn-sm btn-sky" data-open-modal="lfc">Post yours</button>
+              </div>
+            </article>
+          `).join('')}
         </div>
       `}
     </div>

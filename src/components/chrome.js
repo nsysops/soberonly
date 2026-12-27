@@ -464,5 +464,90 @@ export function renderModal() {
     </div>`;
   }
 
+  if (state.modal === 'plan') {
+    return `<div class="modal-backdrop" data-backdrop>
+      <div class="modal-card" role="dialog" aria-modal="true">
+        <div class="modal-head">
+          <div><h2 class="tight" style="font-size:20px;font-weight:800">Add personal plan</h2><p class="muted">Saved privately on your calendar.</p></div>
+          ${closeBtn}
+        </div>
+        <form class="modal-body" id="personal-plan-form">
+          <label class="field">Plan title
+            <input class="input input-paper" id="plan-title" required maxlength="90" placeholder="Example: Coffee with a friend" />
+          </label>
+          <div class="grid-2">
+            <label class="field">Date
+              <input class="input input-paper" id="plan-date" type="date" required />
+            </label>
+            <label class="field">Time
+              <input class="input input-paper" id="plan-time" type="time" required value="18:00" />
+            </label>
+          </div>
+          <label class="field">Place (optional)
+            <input class="input input-paper" id="plan-place" maxlength="120" placeholder="Cafe, park, or venue" />
+          </label>
+          <button type="submit" class="btn btn-ink btn-block">Save to My Calendar</button>
+        </form>
+      </div>
+    </div>`;
+  }
+
+  if (state.modal === 'travel') {
+    const presets = [
+      ['Denver, CO', 'America/Denver'],
+      ['Chicago, IL', 'America/Chicago'],
+      ['New York, NY', 'America/New_York'],
+      ['Phoenix, AZ', 'America/Phoenix'],
+      ['Los Angeles, CA', 'America/Los_Angeles'],
+      ['Seattle, WA', 'America/Los_Angeles'],
+      ['Minneapolis, MN', 'America/Chicago'],
+      ['Kansas City, MO', 'America/Chicago'],
+      ['Des Moines, IA', 'America/Chicago'],
+      ['Lincoln, NE', 'America/Chicago']
+    ];
+    const zones = [
+      'America/New_York',
+      'America/Chicago',
+      'America/Denver',
+      'America/Phoenix',
+      'America/Los_Angeles',
+      'America/Anchorage',
+      'Pacific/Honolulu',
+      'UTC'
+    ];
+    const current = state.travelTrip;
+    const isCustom = Boolean(current && !presets.some(([label]) => label === current.city));
+    return `<div class="modal-backdrop" data-backdrop>
+      <div class="modal-card" role="dialog" aria-modal="true">
+        <div class="modal-head">
+          <div><h2 class="tight" style="font-size:20px;font-weight:800">Travel mode</h2><p class="muted">Temporary time zone and directories. Your home city stays unchanged.</p></div>
+          ${closeBtn}
+        </div>
+        <form class="modal-body" id="travel-form">
+          <label class="field">Destination
+            <select class="select" id="travel-dest">
+              ${presets.map(([label, tz]) => `<option value="${escapeHtml(label)}|${escapeHtml(tz)}" ${current?.city === label ? 'selected' : ''}>${escapeHtml(label)}</option>`).join('')}
+              <option value="custom" ${isCustom ? 'selected' : ''}>Another city</option>
+            </select>
+          </label>
+          <div id="travel-custom-fields" class="stack-sm" ${isCustom ? '' : 'hidden'}>
+            <label class="field">City name
+              <input class="input input-paper" id="travel-city-name" maxlength="70" value="${escapeHtml(isCustom ? current.city : '')}" placeholder="City, State" />
+            </label>
+            <label class="field">Time zone
+              <select class="select" id="travel-zone">
+                ${zones.map(z => `<option value="${z}" ${current?.zone === z ? 'selected' : ''}>${z.replace(/_/g, ' ')}</option>`).join('')}
+              </select>
+            </label>
+          </div>
+          <div class="row-gap">
+            <button type="submit" class="btn btn-sky" style="flex:1">Start travel mode</button>
+            ${current ? `<button type="button" class="btn btn-outline" data-end-travel>End travel mode</button>` : ''}
+          </div>
+        </form>
+      </div>
+    </div>`;
+  }
+
   return '';
 }

@@ -38,6 +38,15 @@ import {
   cancelFoundingCode,
   markFeedbackDone,
   submitMemberFeedback,
+  fetchCalendarAlerts,
+  enableCalendarAlerts,
+  disableCalendarAlerts,
+  ackCalendarAlerts,
+  claimRecognitionCode,
+  submitFeatureVote,
+  fetchOrganizers,
+  claimOrganizerEvent,
+  founderOrganizerAction,
   fetchBlocked,
   exportAccountData,
   requestAccountDeletion,
@@ -103,6 +112,10 @@ function resetMemberState() {
   state.activeOutingCrewId = null;
   state.activeDiscussionOuting = null;
   state.activeDiscussionComments = [];
+  state.calendarSub = 'list';
+  state.calendarAlerts = null;
+  state.organizersData = null;
+  state.organizersLoaded = false;
   state.blockedList = [];
   state.founderReports = [];
   state.founderAppeals = [];
@@ -110,6 +123,23 @@ function resetMemberState() {
   state.lastGrantedCode = null;
   state.founderLoaded = false;
   if (state.appSub === 'founder') state.appSub = 'people';
+}
+
+async function refreshCalendarAlerts() {
+  if (!state.user) return;
+  const { data, error } = await fetchCalendarAlerts();
+  if (!error && data && typeof data === 'object') {
+    state.calendarAlerts = data;
+  }
+}
+
+async function refreshOrganizers() {
+  if (!state.user) return;
+  const { data, error } = await fetchOrganizers();
+  if (!error && data && typeof data === 'object') {
+    state.organizersData = data;
+    state.organizersLoaded = true;
+  }
 }
 
 async function refreshPeople(search = state.peopleSearch) {
@@ -196,6 +226,13 @@ async function loadAuthenticatedViews(force = false) {
   if (state.view === 'app' && state.appSub === 'people' && (force || !state.sharedPlansLoaded)) {
     tasks.push(refreshSharedPlans());
   }
+  if (state.view === 'app' && state.appSub === 'calendar') {
+    tasks.push(refreshCalendarAlerts());
+    if (force || !state.crewsLoaded) tasks.push(refreshCrews());
+  }
+  if (state.view === 'app' && state.appSub === 'contribute' && (force || !state.organizersLoaded)) {
+    tasks.push(refreshOrganizers());
+  }
   if (state.view === 'social' && state.socialSub === 'crews') {
     if (force || !state.crewsLoaded) tasks.push(refreshCrews());
     if (force || !state.peopleLoaded) tasks.push(refreshPeople(''));
@@ -208,6 +245,7 @@ async function loadAuthenticatedViews(force = false) {
   }
   if (state.view === 'app' && state.appSub === 'founder' && isFounder() && (force || !state.founderLoaded)) {
     tasks.push(refreshFounder());
+    tasks.push(refreshOrganizers());
   }
   if (tasks.length) {
     await Promise.all(tasks);
@@ -1150,10 +1188,143 @@ function bindEvents() {
     showToast('Home group saved privately.');
   });
   const ca = document.getElementById('cal-alerts-toggle');
-  if (ca) ca.addEventListener('change', e => {
-    state.calAlerts = e.target.checked;
+  if (ca) ca.addEventListener('change', async e => {
+    const checked = e.target.checked;
+    if (state.user) {
+      const { data, error } = checked ? await enableCalendarAlerts() : await disableCalendarAlerts();
+      if (error) {
+        e.target.checked = !checked;
+        return showToast(error.message || 'Could not update schedule alerts.');
+      }
+      state.calendarAlerts = data || { enabled: checked, items: [] };
+      render();
+      return showToast(checked ? 'Schedule alerts turned on.' : 'Schedule alerts turned off.');
+    }
+    state.calAlerts = checked;
     showToast(state.calAlerts ? 'Calendar alerts on' : 'Calendar alerts off');
   });
+  on('[data-cal-sub]', 'click', e => {
+    state.calendarSub = e.currentTarget.dataset.calSub;
+    render();
+  });
+  on('[data-ack-alerts]', 'click', async e => {
+    const rev = Number(e.currentTarget.dataset.ackAlerts || 0);
+    const { data, error } = await ackCalendarAlerts(rev);
+    if (error) return showToast(error.message || 'Could not clear alerts.');
+    state.calendarAlerts = data || { enabled: true, items: [] };
+    render();
+    showToast('Alerts marked reviewed.');
+  });
+  const planForm = document.getElementById('personal-plan-form');
+  if (planForm) planForm.addEventListener('submit', async e => {
+    e.preventDefault();
+    const title = document.getElementById('plan-title')?.value.trim() || '';
+    const date = document.getElementById('plan-date')?.value || '';
+    const time = document.getElementById('plan-time')?.value || '18:00';
+    const place = document.getElementById('plan-place')?.value.trim() || '';
+    if (!title || !date) return;
+    const item = { id: `plan-${Date.now()}`, title, date, time, place };
+    if (state.user) {
+      const { data } = await saveCalendarEntry(state.user.id, item, 'plan');
+      if (data?.entry_id) item.entryId = data.entry_id;
+    }
+    state.personalPlans.unshift(item);
+    saveLocal('so_personal_plans', state.personalPlans);
+    state.modal = null;
+    render();
+    showToast('Personal plan saved privately.');
+  });
+  on('[data-remove-personal]', 'click', async e => {
+    const id = e.currentTarget.dataset.removePersonal;
+    const found = state.personalPlans.find(x => x.id === id);
+    state.personalPlans = state.personalPlans.filter(x => x.id !== id);
+    saveLocal('so_personal_plans', state.personalPlans);
+    if (state.user && found?.entryId) {
+      await deleteCalendarEntry(state.user.id, found.entryId);
+    }
+    render();
+    showToast('Personal plan removed.');
+  });
+
+  // Travel mode (temporary destination and time zone, never changes home city)
+  const travelDest = document.getElementById('travel-dest');
+  if (travelDest) travelDest.addEventListener('change', e => {
+    const customBox = document.getElementById('travel-custom-fields');
+    if (customBox) customBox.hidden = e.target.value !== 'custom';
+  });
+  const travelForm = document.getElementById('travel-form');
+  if (travelForm) travelForm.addEventListener('submit', e => {
+    e.preventDefault();
+    const sel = document.getElementById('travel-dest')?.value || '';
+    if (sel === 'custom') {
+      const city = document.getElementById('travel-city-name')?.value.trim() || '';
+      const zone = document.getElementById('travel-zone')?.value || 'America/Chicago';
+      if (!city) return showToast('Enter a destination city.');
+      state.travelTrip = { city, zone };
+    } else {
+      const [city, zone] = sel.split('|');
+      state.travelTrip = { city, zone: zone || 'America/Chicago' };
+    }
+    state.modal = null;
+    render();
+    showToast(`Travel mode active: ${state.travelTrip.city}`);
+  });
+  on('[data-end-travel]', 'click', () => {
+    state.travelTrip = null;
+    if (state.modal === 'travel') state.modal = null;
+    render();
+    showToast('Returned to your home city.');
+  });
+
+  // Recognition code claim & early member feature vote
+  const claimCodeForm = document.getElementById('claim-code-form');
+  if (claimCodeForm) claimCodeForm.addEventListener('submit', async e => {
+    e.preventDefault();
+    const code = document.getElementById('claim-code-input')?.value.trim().toLowerCase() || '';
+    if (!/^[0-9a-f]{64}$/.test(code)) return showToast('Enter the full 64-character code.');
+    const { error } = await claimRecognitionCode(code);
+    if (error) return showToast(error.message || 'Could not claim code.');
+    await hydrateMember({ respectUrlCity: true });
+    render();
+    showToast('Badges claimed. Choose display preferences in Profile & Privacy.');
+  });
+  const voteForm = document.getElementById('feature-vote-form');
+  if (voteForm) voteForm.addEventListener('submit', async e => {
+    e.preventDefault();
+    const choice = document.getElementById('feature-vote-choice')?.value || 'Activities';
+    const { error } = await submitFeatureVote(choice);
+    if (error) return showToast(error.message || 'Could not save vote.');
+    showToast(`Vote saved: ${choice}`);
+  });
+
+  // Event organizer editor requests (signed in & owner)
+  on('[data-claim-event]', 'click', async e => {
+    const eventId = e.currentTarget.dataset.claimEvent;
+    if (!window.confirm('I represent this organizer. Request verification for this event?')) return;
+    const { error } = await claimOrganizerEvent(eventId);
+    if (error) return showToast(error.message || 'Could not submit request.');
+    await refreshOrganizers();
+    render();
+    showToast('Organizer request submitted.');
+  });
+  on('[data-org-op]', 'click', async e => {
+    const op = e.currentTarget.dataset.orgOp;
+    const id = e.currentTarget.dataset.orgId;
+    const rev = Number(e.currentTarget.dataset.orgRev || 1);
+    const prompts = {
+      approve_editor: 'Confirm verification for this organizer handle?',
+      publish_edit: 'Approve and publish this verified correction?',
+      reject_edit: 'Reject this proposed correction?',
+      revoke_editor: 'End this request and any access for this event?'
+    };
+    if (!window.confirm(prompts[op] || 'Apply this change?')) return;
+    const { error } = await founderOrganizerAction(op, id, rev);
+    if (error) return showToast(error.message || 'Could not complete organizer action.');
+    await refreshOrganizers();
+    render();
+    showToast('Organizer status updated.');
+  });
+
   on('[data-toggle-weekly]', 'click', e => {
     const id = e.currentTarget.dataset.toggleWeekly;
     state.weeklyIds.has(id) ? state.weeklyIds.delete(id) : state.weeklyIds.add(id);

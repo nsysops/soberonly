@@ -17,8 +17,31 @@ export function renderCities() {
           <h1 class="h2" style="font-size:clamp(26px, 3.4vw, 38px)">Choose your city.</h1>
           <p class="lead">Search any U.S. city and state using our on-device directory. Your coordinates are never stored or sent to any server.</p>
         </div>
-        <button class="btn btn-ink btn-sm" data-fb-open="City request">Request a city</button>
+        <div class="row-gap">
+          <button class="btn btn-outline btn-sm" data-open-modal="travel">Travel mode</button>
+          <button class="btn btn-ink btn-sm" data-fb-open="City request">Request a city</button>
+        </div>
       </div>
+
+      ${state.travelTrip ? `
+        <div class="card" style="background:var(--sky-soft,#EEF3FF);border-color:#B7C9FA;gap:8px">
+          <div class="row-between">
+            <div>
+              <p class="eyebrow eyebrow-sky">Travel mode active</p>
+              <strong style="font-size:17px">${escapeHtml(state.travelTrip.city)}</strong>
+              <p class="muted">Local time: ${escapeHtml(new Intl.DateTimeFormat('en-US', { timeZone: state.travelTrip.zone, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(new Date()))}</p>
+            </div>
+            <div class="row-gap">
+              <button class="btn btn-sm btn-outline" data-open-modal="travel">Change city</button>
+              <button class="btn btn-sm btn-ink" data-end-travel>Return to ${escapeHtml(city.short)}</button>
+            </div>
+          </div>
+          <div class="row-gap">
+            <a href="https://www.aa.org/find-aa" target="_blank" rel="noopener noreferrer" style="font-size:12px;font-weight:700;color:var(--sky)">Find AA meetings</a>
+            <a href="https://www.na.org/meetingsearch/" target="_blank" rel="noopener noreferrer" style="font-size:12px;font-weight:700;color:var(--sky)">Find NA meetings</a>
+          </div>
+        </div>
+      ` : ''}
 
       <form id="city-picker-form" class="card stack-sm" style="padding:20px">
         <div class="grid-2">

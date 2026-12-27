@@ -198,6 +198,10 @@ export const state = {
   limit: 12,
   discovery: false,
   calAlerts: true,
+  calendarSub: 'list', // 'list' | 'week'
+  calendarAlerts: null,
+  personalPlans: loadLocal('so_personal_plans', []),
+  travelTrip: null,
   homeGroup: loadLocal('so_home_group', ''),
   backupReviewer: false,
   orgVerified: false,
@@ -216,13 +220,15 @@ export const state = {
   activeOutingCrewId: null,
   activeDiscussionOuting: null,
   activeDiscussionComments: [],
+  organizersData: null,
+  organizersLoaded: false,
   blockedList: [],
   founderReports: [],
   founderAppeals: [],
   founderDashboard: null,
   lastGrantedCode: null,
   founderLoaded: false,
-  modal: null, // 'city' | 'lfc' | 'fb' | 'auth' | 'legal' | 'available' | 'propose' | 'outing' | 'discussion'
+  modal: null, // 'city' | 'lfc' | 'fb' | 'auth' | 'legal' | 'available' | 'propose' | 'outing' | 'discussion' | 'plan' | 'travel'
   authTab: 'login', // 'login' | 'join' | 'reset' | 'newpass'
   fbType: 'Feedback',
   legalTab: 'privacy', // 'privacy' | 'guidelines' | 'story'

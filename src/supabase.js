@@ -182,6 +182,18 @@ export const grantFoundingCode = email => callMemberAction('grant_code', { email
 export const cancelFoundingCode = id => callMemberAction('cancel_code', { id });
 export const markFeedbackDone = id => callMemberAction('feedback_done', { id });
 export const submitMemberFeedback = body => callMemberAction('feedback', { body });
+export const fetchCalendarAlerts = () => callMemberAction('alerts');
+export const enableCalendarAlerts = () => callMemberAction('enable_alerts');
+export const disableCalendarAlerts = () => callMemberAction('disable_alerts');
+export const ackCalendarAlerts = revision => callMemberAction('ack_alerts', { revision: Number(revision) });
+export const claimRecognitionCode = code => callMemberAction('recognition', { code });
+export const submitFeatureVote = choice => callMemberAction('vote', { choice });
+export const fetchOrganizers = () => callMemberAction('organizers');
+export const claimOrganizerEvent = event => callMemberAction('claim_event', { event });
+export const proposeOrganizerEdit = (id, revision, changes) =>
+  callMemberAction('propose_edit', { id, revision: Number(revision), changes });
+export const founderOrganizerAction = (op, id, revision) =>
+  callMemberAction(op, { id, revision: Number(revision), verified: 'yes' });
 export const fetchBlocked = () => callMemberAction('blocked');
 export const exportAccountData = () => callMemberAction('export');
 export const requestAccountDeletion = confirmation => callMemberAction('request_deletion', { confirmation });

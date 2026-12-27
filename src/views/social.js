@@ -1,4 +1,4 @@
-import { CHEER_REACTIONS } from '../data/seed.js';
+import { CHEER_REACTIONS, EXAMPLE_LFC_PREVIEWS, EXAMPLE_CREW_PREVIEWS, EXAMPLE_MILESTONE_PREVIEWS } from '../data/seed.js';
 import { state, logoSvg, escapeHtml, avatarHtml, getCity } from '../state.js';
 
 export function renderSocial() {
@@ -47,24 +47,59 @@ export function renderSocial() {
         }).join('')}
       </div>
     ` : `
-      <div class="card" style="padding:28px;text-align:center;align-items:center;gap:12px">
-        <h2 class="tight" style="font-size:20px;font-weight:800">No active company posts yet</h2>
-        <p class="text-sm" style="max-width:460px">We never show fake posts or placeholder members. Start the first plan for ${escapeHtml(city.short)}, or sign in to send private Free Tonight and Go Together invites to friends.</p>
-        <div class="row-gap">
-          <button class="btn btn-sky btn-sm" data-open-modal="lfc">+ Post that you are looking</button>
-          <button class="btn btn-outline btn-sm" data-view="app" data-sub="people">Open People</button>
+      <div class="stack-md">
+        <p class="muted">Example previews show how posts look in ${escapeHtml(city.short)}. They disappear automatically as real posts arrive.</p>
+        <div class="grid-3">
+          ${EXAMPLE_LFC_PREVIEWS.map(p => `<article class="card lift">
+            <div class="row-between" style="flex-wrap:nowrap">
+              <div class="row-gap" style="flex-wrap:nowrap;min-width:0">
+                ${avatarHtml(p.initial, p.color, 38, '#FFFFFF')}
+                <div style="min-width:0">
+                  <p style="font-size:14px;font-weight:800" class="truncate">${escapeHtml(p.label)}</p>
+                  <p class="muted truncate">${escapeHtml(city.short)}</p>
+                </div>
+              </div>
+              <span class="pill pill-amber">Example</span>
+            </div>
+            <div>
+              <p style="font-size:12px;font-weight:800;color:var(--sky)">${escapeHtml(p.event)}</p>
+              <p class="muted">${escapeHtml(p.when)}</p>
+            </div>
+            <p class="text-sm">${escapeHtml(p.note)}</p>
+            <div class="meta-row" style="margin-top:auto;padding-top:12px;border-top:1px solid var(--soft)">
+              <span style="font-weight:700;color:var(--ink-2)">${escapeHtml(p.spotsLabel)}</span>
+              <button class="btn btn-sm btn-sky" data-open-modal="lfc">Post yours</button>
+            </div>
+          </article>`).join('')}
         </div>
       </div>
     `}`;
   } else if (state.socialSub === 'crews') {
     if (!state.user) {
-      body = `<div class="card" style="background:var(--ink);color:#fff;padding:28px;border-color:var(--ink);gap:14px">
-        <p class="eyebrow eyebrow-gold">Private crews</p>
-        <h1 class="h2" style="color:#fff">Turn strangers into regulars.</h1>
-        <p class="lead" style="color:#C9CAD1">Private crews hold up to 20 sober friends for recurring outings with seat counts and zero public attendee rosters. Sign in to create or join a crew.</p>
-        <div class="row-gap">
-          <button class="btn btn-gold" data-auth-open="login">Sign in</button>
-          <button class="btn btn-outline" style="background:rgba(255,255,255,0.1);color:#fff;border-color:rgba(255,255,255,0.28)" data-auth-open="join">Join free</button>
+      body = `<div class="stack-md">
+        <div class="card" style="background:var(--ink);color:#fff;padding:28px;border-color:var(--ink);gap:14px">
+          <p class="eyebrow eyebrow-gold">Private crews</p>
+          <h1 class="h2" style="color:#fff">Turn strangers into regulars.</h1>
+          <p class="lead" style="color:#C9CAD1">Private crews hold up to 20 sober friends for recurring outings with seat counts and zero public attendee rosters. Sign in to create or join a crew.</p>
+          <div class="row-gap">
+            <button class="btn btn-gold" data-auth-open="login">Sign in</button>
+            <button class="btn btn-outline" style="background:rgba(255,255,255,0.1);color:#fff;border-color:rgba(255,255,255,0.28)" data-auth-open="join">Join free</button>
+          </div>
+        </div>
+        <p class="muted">Example crews below illustrate how private groups work. Sign in to start your own.</p>
+        <div class="grid-2">
+          ${EXAMPLE_CREW_PREVIEWS.map(c => `<article class="card">
+            <div class="row-between">
+              <strong style="font-size:16px">${escapeHtml(c.title)}</strong>
+              <span class="pill pill-amber">Example</span>
+            </div>
+            <p class="muted">${escapeHtml(c.area)}</p>
+            <p class="text-sm">${escapeHtml(c.note)}</p>
+            <div class="meta-row" style="margin-top:auto;padding-top:10px;border-top:1px solid var(--soft)">
+              <span class="muted" style="font-weight:700">${escapeHtml(c.membersLabel)}</span>
+              <button class="btn btn-sm btn-ink" data-auth-open="login">Sign in to create</button>
+            </div>
+          </article>`).join('')}
         </div>
       </div>`;
     } else {
@@ -137,7 +172,17 @@ export function renderSocial() {
               `}
             </article>`).join('') : `<div class="card"><p class="text-sm">No upcoming outings yet. Hosts can click New outing on a crew above.</p></div>`}
           </div>
-        ` : `<div class="card"><p class="text-sm">No crews yet. Create one above to invite accepted friends.</p></div>`}
+        ` : `<div class="stack-sm">
+          <div class="card"><p class="text-sm">No crews yet. Create one above to invite accepted friends.</p></div>
+          <p class="muted">Examples of how crews look once created:</p>
+          <div class="grid-2">
+            ${EXAMPLE_CREW_PREVIEWS.map(c => `<article class="card card-paper">
+              <div class="row-between"><strong>${escapeHtml(c.title)}</strong><span class="pill pill-amber">Example</span></div>
+              <p class="text-sm">${escapeHtml(c.note)}</p>
+              <span class="muted">${escapeHtml(c.membersLabel)}</span>
+            </article>`).join('')}
+          </div>
+        </div>`}
       </div>`;
     }
   } else {
@@ -163,7 +208,7 @@ export function renderSocial() {
       <div class="list-card">
         <div class="list-row" style="background:var(--paper)">
           <strong style="font-size:14px">Shared milestones</strong>
-          <span class="muted">Opted in friends only</span>
+          <span class="muted">${milestones.length ? 'Opted in friends only' : 'Example preview'}</span>
         </div>
         ${milestones.length ? milestones.map(m => {
           const mine = state.cheered[m.id];
@@ -179,7 +224,19 @@ export function renderSocial() {
               ${CHEER_REACTIONS.map(r => `<button class="btn btn-sm ${mine === r ? 'btn-sun' : 'btn-outline'}" data-cheer="${escapeHtml(m.id)}" data-react="${escapeHtml(r)}">${escapeHtml(r)}</button>`).join('')}
             </div>
           </div>`;
-        }).join('') : `<div class="list-row"><p class="text-sm">${state.user ? 'No shared milestones from friends right now.' : 'Sign in to see milestones shared by accepted friends.'}</p></div>`}
+        }).join('') : `
+          <div class="list-row"><p class="muted">No shared milestones yet. These examples show how celebrations appear once members opt in.</p></div>
+          ${EXAMPLE_MILESTONE_PREVIEWS.map(m => `<div class="list-row">
+            <div class="row-gap">
+              <span class="milestone-avatar-wrap">${avatarHtml(m.initial, '#FF5A2C', 44)}<span class="milestone-badge">${logoSvg(12, '#FF5A2C', '#121318')}</span></span>
+              <div>
+                <p style="font-size:14px"><strong style="color:var(--sun-dark)">${escapeHtml(m.milestone)}</strong> <span class="pill pill-amber" style="margin-left:4px">Example</span></p>
+                <p class="muted">${escapeHtml(m.label)}, ${m.cheers} cheers</p>
+              </div>
+            </div>
+            <button class="btn btn-sm btn-outline" data-view="app" data-sub="profile">Manage privacy</button>
+          </div>`).join('')}
+        `}
       </div>
     </div>`;
   }
