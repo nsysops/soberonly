@@ -145,16 +145,16 @@ h1, h2, h3, h4, p { margin: 0; }
   color: var(--ink-2);
 }
 .nav-links a:hover, .nav-links button:hover { color: var(--ink); }
-.nav-signin { display: none; }
+.btn.nav-signin { display: none; }
 @media (min-width: 560px) {
-  .nav-signin { display: inline-flex; }
+  .btn.nav-signin { display: inline-flex; }
   .city-btn { max-width: none; font-size: 14px; padding: 7px 12px; }
 }
 @media (max-width: 559px) {
   .site-nav-inner { padding: 0 12px; gap: 8px; height: 60px; }
   .nav-left, .nav-right { gap: 6px; }
   .brand { font-size: 17px; gap: 6px; }
-  .city-btn { font-size: 12px; max-width: 112px; padding: 5px 8px; }
+  .city-btn { font-size: 12px; max-width: 132px; padding: 5px 8px; }
 }
 @media (min-width: 980px) { .nav-links { display: flex; } }
 
