@@ -40,7 +40,57 @@ export function renderMemberApp() {
       </div>`;
     } else {
       const activePerson = state.peopleList.find(p => p.id === state.activePersonId);
-      body = `<div class="split-app">
+      const sp = state.sharedPlans || { mine: null, friends: [], plans: [] };
+      const stampCt = iso => {
+        try {
+          return new Date(iso).toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ' CT';
+        } catch {
+          return String(iso || '');
+        }
+      };
+      body = `<div class="stack-md">
+        <div class="card" style="padding:18px;gap:12px">
+          <div class="row-between">
+            <div>
+              <p class="eyebrow eyebrow-sky">Free Tonight &amp; Go Together</p>
+              <h2 class="tight" style="font-size:19px;font-weight:800">Private plans with accepted friends</h2>
+            </div>
+            <div class="row-gap">
+              ${sp.mine
+                ? `<button class="btn btn-sm btn-outline" data-hide-avail>Hide now</button>`
+                : `<button class="btn btn-sm btn-sky" data-open-modal="available">I am free tonight</button>`}
+              <button class="btn btn-sm btn-ink" data-open-propose="">Invite a friend</button>
+            </div>
+          </div>
+          ${sp.mine ? `<p class="text-sm"><strong>Sharing:</strong> ${escapeHtml(sp.mine.activity)}, ${escapeHtml(sp.mine.area)}, until ${escapeHtml(stampCt(sp.mine.until_at))}</p>` : ''}
+          ${sp.friends?.length ? `
+            <div class="stack-sm" style="padding-top:8px;border-top:1px solid var(--soft)">
+              <strong style="font-size:13px">Friends who are free</strong>
+              <div class="chips">
+                ${sp.friends.map(f => `<button class="btn btn-sm btn-soft" data-open-propose="${escapeHtml(f.id)}">@${escapeHtml(f.handle)}: ${escapeHtml(f.activity)} (${escapeHtml(f.area)})</button>`).join('')}
+              </div>
+            </div>
+          ` : ''}
+          ${sp.plans?.length ? `
+            <div class="stack-sm" style="padding-top:8px;border-top:1px solid var(--soft)">
+              <strong style="font-size:13px">Active invitations</strong>
+              ${sp.plans.map(p => `<div class="card card-paper" style="padding:12px;gap:6px">
+                <div class="row-between">
+                  <span class="pill ${p.agreed ? 'pill-mint' : 'pill-amber'}">${p.agreed ? 'Agreed' : p.mine ? 'Waiting for reply' : 'Invitation'}</span>
+                  <span class="muted">@${escapeHtml(p.handle)}</span>
+                </div>
+                <p class="text-sm">${escapeHtml(p.area)}, ${escapeHtml(stampCt(p.starts))} to ${escapeHtml(stampCt(p.until_at))}</p>
+                ${p.destination ? `<p class="text-sm"><strong>${escapeHtml(p.destination)}</strong></p>` : `<p class="muted">Destination stays hidden until you both agree.</p>`}
+                <div class="row-gap">
+                  ${!p.mine && !p.agreed ? `<button class="btn btn-sm btn-sun" data-agree-plan="${escapeHtml(p.id)}">Agree and see place</button>` : ''}
+                  <button class="btn btn-sm btn-outline" data-withdraw-plan="${escapeHtml(p.id)}">${p.mine || p.agreed ? 'Withdraw' : 'Decline quietly'}</button>
+                </div>
+              </div>`).join('')}
+            </div>
+          ` : ''}
+        </div>
+
+        <div class="split-app">
         <div class="stack-md">
           <form id="people-search-form" class="card" style="flex-direction:row;flex-wrap:wrap;gap:10px;align-items:center">
             <input class="input" id="people-search-input" type="search" minlength="2" maxlength="80" value="${escapeHtml(state.peopleSearch)}" placeholder="Search by handle, public city, or interest" style="flex:1;min-width:190px" />
@@ -108,6 +158,7 @@ export function renderMemberApp() {
             </form>
           ` : `<div style="padding:20px"><p class="text-sm">Select Message on an accepted friend to view your private conversation (last 100 messages).</p></div>`}
         </aside>
+        </div>
       </div>`;
     }
   } else if (state.appSub === 'calendar') {
@@ -230,6 +281,8 @@ export function renderMemberApp() {
     const hasFounding = Boolean(state.membership?.founding_member);
     const hasTester = Boolean(state.membership?.tester);
     const hasOriginal = Boolean(state.membership?.original_tester);
+    const safeHttps = url => typeof url === 'string' && url.startsWith('https://');
+    const fd = state.user && state.faithEnabled ? state.faithData : null;
     body = `<div class="split">
       <form id="profile-form" class="card stack-md" style="padding:22px">
         <div>
@@ -297,6 +350,34 @@ export function renderMemberApp() {
           </div>
         </div>
 
+        ${fd && Array.isArray(fd.resources) && fd.resources.length ? `
+          <div class="card stack-sm">
+            <p class="eyebrow eyebrow-mint">Private opt in</p>
+            <h3 class="tight" style="font-size:18px;font-weight:800">Optional faith &amp; service resources</h3>
+            <p class="muted">Visible only on your account. You can hide this section anytime using the switch above.</p>
+            ${fd.resources.filter(r => Array.isArray(r) && safeHttps(r[3])).map(([label, name, desc, url]) => `
+              <div style="padding-top:8px;border-top:1px solid var(--soft)">
+                <strong style="font-size:13px">${escapeHtml(label)}</strong>
+                <p class="text-sm">${escapeHtml(desc)}</p>
+                <a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" style="font-size:12px;font-weight:700;color:var(--sky)">${escapeHtml(name)}</a>
+              </div>
+            `).join('')}
+            ${Array.isArray(fd.directory) && safeHttps(fd.directory[1]) ? `
+              <div style="padding-top:8px;border-top:1px solid var(--soft)">
+                <strong style="font-size:13px">Directory</strong>
+                <div><a href="${escapeHtml(fd.directory[1])}" target="_blank" rel="noopener noreferrer" style="font-size:12px;font-weight:700;color:var(--sky)">${escapeHtml(fd.directory[0])}</a></div>
+              </div>
+            ` : ''}
+            ${fd.listing && fd.listing.title ? `
+              <div style="padding-top:8px;border-top:1px solid var(--soft)">
+                <strong style="font-size:13px">${escapeHtml(fd.listing.title)}</strong>
+                <p class="muted">${escapeHtml([fd.listing.place, fd.listing.address].filter(Boolean).join(', '))}</p>
+                ${safeHttps(fd.listing.url) ? `<a href="${escapeHtml(fd.listing.url)}" target="_blank" rel="noopener noreferrer" style="font-size:12px;font-weight:700;color:var(--sky)">Official details</a>` : ''}
+              </div>
+            ` : ''}
+          </div>
+        ` : ''}
+
         <div class="card">
           <p class="eyebrow" style="color:var(--ink-3)">Safety &amp; account access</p>
           <h3 class="tight" style="font-size:18px;font-weight:800">Manage your account</h3>
@@ -320,6 +401,14 @@ export function renderMemberApp() {
       </div>
     </div>`;
   } else if (state.appSub === 'founder' && founder) {
+    const dash = state.founderDashboard;
+    const settings = dash?.settings || {};
+    const switches = [
+      ['community_open', 'Community activity'],
+      ['imports', 'Listing imports'],
+      ['invitations', 'New codes'],
+      ['posting', 'Facebook posts']
+    ];
     body = `<div class="stack-md">
       <div class="row-between">
         <div>
@@ -328,6 +417,42 @@ export function renderMemberApp() {
         </div>
         <button class="btn btn-outline btn-sm" id="refresh-founder-btn">Refresh queues</button>
       </div>
+
+      ${dash ? `
+        <div class="split-even">
+          <div class="card stack-sm">
+            <h3 class="tight" style="font-size:18px;font-weight:800">Site controls</h3>
+            <p class="muted">Community activity: <strong>${settings.community_open === false ? 'Paused' : 'Open'}</strong></p>
+            <div class="row-gap" style="flex-wrap:wrap">
+              ${switches.map(([key, label]) => {
+                const enabled = Boolean(settings[key]);
+                return `<button class="btn btn-sm ${enabled ? 'btn-outline' : 'btn-sun'}" data-founder-switch="${key}" data-next="${enabled ? 'off' : 'on'}">${enabled ? 'Pause' : 'Resume'} ${label}</button>`;
+              }).join('')}
+            </div>
+          </div>
+          <div class="card stack-sm">
+            <h3 class="tight" style="font-size:18px;font-weight:800">Founding codes</h3>
+            ${settings.invitations !== false ? `
+              <form id="grant-code-form" class="row-gap" style="align-items:stretch">
+                <input class="input" id="grant-code-email" type="email" required maxlength="254" placeholder="Recipient email" style="flex:1;min-width:160px" />
+                <button type="submit" class="btn btn-ink btn-sm">Create code</button>
+              </form>
+            ` : `<p class="muted">New codes are paused.</p>`}
+            ${state.lastGrantedCode ? `
+              <div class="card card-paper" style="padding:10px;gap:4px">
+                <strong style="font-size:12px">One-time code (save now)</strong>
+                <code style="font-size:12px;word-break:break-all">${escapeHtml(state.lastGrantedCode.code)}</code>
+              </div>
+            ` : ''}
+            ${Array.isArray(dash.codes) && dash.codes.length ? dash.codes.map(c => `
+              <div class="row-between" style="padding-top:6px;border-top:1px solid var(--soft)">
+                <span class="muted">${escapeHtml(String(c.id || '').slice(0, 8))}</span>
+                <button class="btn-danger-ghost" data-cancel-code="${escapeHtml(c.id)}">Revoke</button>
+              </div>
+            `).join('') : `<p class="muted">No active codes.</p>`}
+          </div>
+        </div>
+      ` : ''}
 
       <div class="split-even">
         <div class="stack-sm">
@@ -353,7 +478,18 @@ export function renderMemberApp() {
         </div>
 
         <div class="stack-sm">
-          <h3 class="tight" style="font-size:19px;font-weight:800">Local submission queue (${state.pendingSubmissions.length})</h3>
+          ${dash ? `
+            <h3 class="tight" style="font-size:19px;font-weight:800">Member feedback (${Array.isArray(dash.notes) ? dash.notes.length : 0})</h3>
+            ${Array.isArray(dash.notes) && dash.notes.length ? dash.notes.map(n => `<div class="card">
+              <p class="text-sm">${escapeHtml(n.body)}</p>
+              <div class="row-between">
+                <span class="muted">${escapeHtml(new Date(n.created).toLocaleString())}</span>
+                <button class="btn btn-sm btn-outline" data-feedback-done="${escapeHtml(n.id)}">Mark read</button>
+              </div>
+            </div>`).join('') : `<div class="card"><p class="muted">No unread member feedback.</p></div>`}
+          ` : ''}
+
+          <h3 class="tight" style="font-size:19px;font-weight:800;margin-top:8px">Local submission queue (${state.pendingSubmissions.length})</h3>
           ${state.pendingSubmissions.length ? state.pendingSubmissions.map(sub => `<div class="card">
             <div class="meta-row"><span class="pill pill-amber">Pending review</span><span class="muted">${escapeHtml(sub.date)} ${escapeHtml(sub.time)}</span></div>
             <h4 class="tight" style="font-size:16px;font-weight:800">${escapeHtml(sub.title)}</h4>
@@ -364,10 +500,15 @@ export function renderMemberApp() {
             </div>
           </div>`).join('') : `<div class="card"><p class="muted">No pending submissions.</p></div>`}
 
-          <div class="card">
+          <div class="card stack-sm">
             <h4 class="tight" style="font-size:16px;font-weight:800">Live feed health</h4>
             <p class="text-sm">${state.feedLive ? `Connected. ${state.liveEvents.length} live sober events loaded, ${state.filteredByGuardrail} mixed alcohol rows blocked automatically.` : 'Using baseline schedule while offline.'}</p>
-            <p class="muted">${state.listingStatus.length} public sources reporting status.</p>
+            ${state.listingStatus.length ? state.listingStatus.map(s => `
+              <div class="row-between" style="padding-top:6px;border-top:1px solid var(--soft);font-size:12px">
+                <strong>${escapeHtml(s.source)}</strong>
+                <span class="muted">${escapeHtml(s.result || 'unknown')}${s.last_success ? `, ${escapeHtml(String(s.last_success).slice(0, 10))}` : ''}</span>
+              </div>
+            `).join('') : `<p class="muted">No source status reported.</p>`}
           </div>
         </div>
       </div>
@@ -393,6 +534,13 @@ export function renderMemberApp() {
     </div>
   </div>
   <section class="section" style="padding-top:24px">
-    <div class="container">${body}</div>
+    <div class="container">
+      ${state.user && state.communityOpen === false ? `
+        <div class="card" role="status" style="margin-bottom:16px;background:var(--amber-soft,#FFF5E6);border-color:#F0C987">
+          <p class="text-sm"><strong>New messages, connections and shared plans are paused.</strong> You can still report, block, withdraw or use your private calendar.</p>
+        </div>
+      ` : ''}
+      ${body}
+    </div>
   </section>`;
 }

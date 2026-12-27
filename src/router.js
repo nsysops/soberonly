@@ -57,6 +57,15 @@ export function readRouteFromUrl() {
       state.legalTab = modalParam;
     }
 
+    if (params.get('setup') === 'password') {
+      state.view = 'app';
+      const hasRecoveryHash = (window.location.hash || '').includes('type=recovery');
+      if (!state.user && !hasRecoveryHash && state.authTab !== 'newpass') {
+        state.modal = 'auth';
+        state.authTab = 'reset';
+      }
+    }
+
     // Never read private member sub-views or searches from public URLs.
     if (state.view === 'app' && state.appSub === 'founder' && !isFounder()) {
       state.appSub = 'people';

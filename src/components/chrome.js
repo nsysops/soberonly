@@ -268,26 +268,167 @@ export function renderModal() {
   if (state.modal === 'auth') {
     const isJoin = state.authTab === 'join';
     const isReset = state.authTab === 'reset';
+    const isNewPass = state.authTab === 'newpass';
     return `<div class="modal-backdrop" data-backdrop>
       <div class="modal-card" role="dialog" aria-modal="true">
         <div class="modal-head">
+          ${isNewPass ? `<strong style="font-size:16px">Account recovery</strong>` : `
           <div class="chips">
             <button class="chip ${!isJoin && !isReset ? 'active-ink' : ''}" data-auth-tab="login">Sign in</button>
             <button class="chip ${isJoin ? 'active-ink' : ''}" data-auth-tab="join">Join free</button>
-          </div>
+          </div>`}
           ${closeBtn}
         </div>
         <form class="modal-body" id="auth-form">
           <div>
-            <h2 class="tight" style="font-size:22px;font-weight:800">${isReset ? 'Reset password' : isJoin ? 'Join SoberOnly' : 'Welcome back'}</h2>
-            <p class="muted" style="margin-top:4px">${isReset ? 'We will email you a secure password reset link.' : 'Sign in with your SoberOnly account.'}</p>
+            <h2 class="tight" style="font-size:22px;font-weight:800">${isNewPass ? 'Set a new password' : isReset ? 'Reset password' : isJoin ? 'Join SoberOnly' : 'Welcome back'}</h2>
+            <p class="muted" style="margin-top:4px">${isNewPass ? 'Choose a strong password with at least 8 characters.' : isReset ? 'We will email you a secure password reset link.' : 'Sign in with your SoberOnly account.'}</p>
           </div>
-          <label class="field">Email<input class="input input-paper" id="auth-email" type="email" required placeholder="you@example.com" /></label>
-          ${isReset ? '' : `<label class="field">Password<input class="input input-paper" id="auth-password" type="password" required minlength="8" placeholder="Your password" /></label>`}
+          ${isNewPass ? '' : `<label class="field">Email<input class="input input-paper" id="auth-email" type="email" required placeholder="you@example.com" /></label>`}
+          ${isReset ? '' : `<label class="field">${isNewPass ? 'New password' : 'Password'}<input class="input input-paper" id="auth-password" type="password" required minlength="8" placeholder="${isNewPass ? 'At least 8 characters' : 'Your password'}" /></label>`}
           ${isJoin ? `<label class="check-row"><input type="checkbox" required /> <span>I am 18 or older and agree to the Community guidelines and Privacy notice.</span></label>` : ''}
-          <button type="submit" class="btn btn-sun btn-block">${isReset ? 'Send reset email' : isJoin ? 'Create account' : 'Sign in'}</button>
-          ${!isJoin && !isReset ? `<button type="button" class="muted" style="text-align:center;text-decoration:underline" data-auth-tab="reset">Forgot password?</button>` : ''}
+          <button type="submit" class="btn btn-sun btn-block">${isNewPass ? 'Update password' : isReset ? 'Send reset email' : isJoin ? 'Create account' : 'Sign in'}</button>
+          ${!isJoin && !isReset && !isNewPass ? `<button type="button" class="muted" style="text-align:center;text-decoration:underline" data-auth-tab="reset">Forgot password?</button>` : ''}
         </form>
+      </div>
+    </div>`;
+  }
+
+  if (state.modal === 'available') {
+    const areas = ['Central Omaha', 'North Omaha', 'South Omaha', 'West Omaha', 'Downtown', 'Omaha area'];
+    const activities = ['Coffee', 'Walk', 'Games', 'Food', 'Something else'];
+    return `<div class="modal-backdrop" data-backdrop>
+      <div class="modal-card" role="dialog" aria-modal="true">
+        <div class="modal-head">
+          <div><h2 class="tight" style="font-size:20px;font-weight:800">I am free tonight</h2><p class="muted">Visible only to accepted friends. No live location.</p></div>
+          ${closeBtn}
+        </div>
+        <form class="modal-body" id="available-form">
+          <label class="field">Activity
+            <select class="select" id="avail-activity">${activities.map(x => `<option>${x}</option>`).join('')}</select>
+          </label>
+          <label class="field">General area
+            <select class="select" id="avail-area">${areas.map(x => `<option>${x}</option>`).join('')}</select>
+          </label>
+          <label class="field">Until today (Omaha CT)
+            <input class="input input-paper" id="avail-until" type="time" required value="22:00" />
+          </label>
+          <button type="submit" class="btn btn-sky btn-block">Share with friends</button>
+        </form>
+      </div>
+    </div>`;
+  }
+
+  if (state.modal === 'propose') {
+    const friends = state.peopleList.filter(p => p.relation === 'friend');
+    const areas = ['Central Omaha', 'North Omaha', 'South Omaha', 'West Omaha', 'Downtown', 'Omaha area'];
+    return `<div class="modal-backdrop" data-backdrop>
+      <div class="modal-card" role="dialog" aria-modal="true">
+        <div class="modal-head">
+          <div><h2 class="tight" style="font-size:20px;font-weight:800">Go together</h2><p class="muted">Destination stays hidden until you both agree.</p></div>
+          ${closeBtn}
+        </div>
+        ${friends.length ? `
+        <form class="modal-body" id="propose-form">
+          <label class="field">Accepted friend
+            <select class="select" id="propose-person">
+              ${friends.map(p => `<option value="${escapeHtml(p.id)}" ${state.proposePersonId === p.id ? 'selected' : ''}>@${escapeHtml(p.handle)}</option>`).join('')}
+            </select>
+          </label>
+          <label class="field">General area
+            <select class="select" id="propose-area">${areas.map(x => `<option>${x}</option>`).join('')}</select>
+          </label>
+          <label class="field">Public destination
+            <input class="input input-paper" id="propose-dest" required minlength="2" maxlength="140" autocomplete="off" placeholder="Coffee shop, park, or public venue" />
+          </label>
+          <div class="grid-2">
+            <label class="field">Start (Omaha CT)
+              <input class="input input-paper" id="propose-starts" type="datetime-local" required />
+            </label>
+            <label class="field">Duration
+              <select class="select" id="propose-hours">
+                ${[1, 2, 3, 4, 5, 6].map(h => `<option value="${h}">${h} hour${h > 1 ? 's' : ''}</option>`).join('')}
+              </select>
+            </label>
+          </div>
+          <label class="check-row"><input type="checkbox" id="propose-consent" required /> <span>I agree to reveal the destination if my friend accepts.</span></label>
+          <button type="submit" class="btn btn-sun btn-block">Send invitation</button>
+        </form>` : `
+        <div class="modal-body">
+          <p class="text-sm">Add and accept a friend in People &amp; Chat before sending a Go Together invitation.</p>
+          <button type="button" class="btn btn-sky btn-block" data-close-modal>Got it</button>
+        </div>`}
+      </div>
+    </div>`;
+  }
+
+  if (state.modal === 'outing') {
+    return `<div class="modal-backdrop" data-backdrop>
+      <div class="modal-card" role="dialog" aria-modal="true">
+        <div class="modal-head">
+          <div><h2 class="tight" style="font-size:20px;font-weight:800">New crew outing</h2><p class="muted">Choose a public alcohol free place.</p></div>
+          ${closeBtn}
+        </div>
+        <form class="modal-body" id="crew-outing-form">
+          <label class="field">Plan title
+            <input class="input input-paper" id="outing-title" required maxlength="90" placeholder="Example: Sunday Coffee Walk" />
+          </label>
+          <label class="field">Public place
+            <input class="input input-paper" id="outing-place" required maxlength="150" placeholder="Venue name and street" />
+          </label>
+          <div class="grid-2">
+            <label class="field">When (Central time)
+              <input class="input input-paper" id="outing-starts" type="datetime-local" required />
+            </label>
+            <label class="field">Seats (including you)
+              <input class="input input-paper" id="outing-capacity" type="number" min="2" max="20" required value="8" />
+            </label>
+          </div>
+          <div class="grid-2">
+            <label class="field">Cost per person
+              <input class="input input-paper" id="outing-cost" required maxlength="70" value="Free" />
+            </label>
+            <label class="field">Accessibility note
+              <input class="input input-paper" id="outing-access" required maxlength="150" placeholder="Step free entry, parking, or ask host" />
+            </label>
+          </div>
+          <button type="submit" class="btn btn-ink btn-block">Share with crew</button>
+        </form>
+      </div>
+    </div>`;
+  }
+
+  if (state.modal === 'discussion') {
+    const outing = state.activeDiscussionOuting;
+    return `<div class="modal-backdrop" data-backdrop>
+      <div class="modal-card wide" role="dialog" aria-modal="true">
+        <div class="modal-head">
+          <div>
+            <h2 class="tight" style="font-size:20px;font-weight:800">${escapeHtml(outing?.title || 'Outing discussion')}</h2>
+            <p class="muted">${outing ? `${escapeHtml(outing.crewName || '')}, ${escapeHtml(String(outing.starts || '').replace('T', ' ').slice(0, 16))} CT` : 'Private crew comments'}</p>
+          </div>
+          ${closeBtn}
+        </div>
+        <div class="modal-body">
+          <form id="outing-comment-form" class="row-gap" style="align-items:stretch">
+            <input class="input input-paper" id="outing-comment-input" required maxlength="600" placeholder="Write a comment for joined crew members" style="flex:1;min-width:180px" />
+            <button type="submit" class="btn btn-ink btn-sm">Post</button>
+          </form>
+          <div class="stack-sm" style="max-height:320px;overflow-y:auto">
+            ${state.activeDiscussionComments.length ? state.activeDiscussionComments.map(x => `<div class="card card-paper" style="padding:12px;gap:6px">
+              <div class="row-between">
+                <strong style="font-size:13px">@${escapeHtml(x.handle)}</strong>
+                <span class="muted">${escapeHtml(new Date(x.created).toLocaleString())}</span>
+              </div>
+              <p class="text-sm">${escapeHtml(x.body)}</p>
+              <div class="row-gap">
+                ${x.removable ? `<button type="button" class="btn-danger-ghost" data-remove-comment="${escapeHtml(x.id)}">Remove</button>` : ''}
+                ${!x.mine ? `<button type="button" class="muted" data-person-op="report" data-person-id="${escapeHtml(x.author)}">Report</button>
+                <button type="button" style="color:var(--sun-dark);font-size:12px;font-weight:700" data-person-op="block" data-person-id="${escapeHtml(x.author)}">Block</button>` : ''}
+              </div>
+            </div>`).join('') : `<p class="text-sm">No comments yet. Start the conversation.</p>`}
+          </div>
+        </div>
       </div>
     </div>`;
   }

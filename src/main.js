@@ -17,6 +17,27 @@ import {
   createCrew,
   joinCrew,
   leaveCrew,
+  inviteToCrew,
+  createCrewOuting,
+  cancelCrewOuting,
+  reserveCrewSeat,
+  releaseCrewSeat,
+  fetchOutingDiscussion,
+  postOutingComment,
+  removeOutingComment,
+  fetchSharedPlans,
+  shareAvailability,
+  hideAvailability,
+  proposeGoTogether,
+  agreeGoTogether,
+  withdrawGoTogether,
+  fetchCommunityStatus,
+  fetchFounderDashboard,
+  toggleFounderSwitch,
+  grantFoundingCode,
+  cancelFoundingCode,
+  markFeedbackDone,
+  submitMemberFeedback,
   fetchBlocked,
   exportAccountData,
   requestAccountDeletion,
@@ -66,17 +87,27 @@ function resetMemberState() {
   state.profile = null;
   state.safetyStatus = null;
   state.faithEnabled = false;
+  state.faithData = null;
   state.discovery = false;
   state.peopleList = [];
   state.peopleSearch = '';
   state.peopleLoaded = false;
   state.activePersonId = null;
   state.activeMessages = [];
+  state.sharedPlans = { mine: null, friends: [], plans: [] };
+  state.sharedPlansLoaded = false;
+  state.proposePersonId = '';
+  state.communityOpen = true;
   state.crewsList = [];
   state.crewsLoaded = false;
+  state.activeOutingCrewId = null;
+  state.activeDiscussionOuting = null;
+  state.activeDiscussionComments = [];
   state.blockedList = [];
   state.founderReports = [];
   state.founderAppeals = [];
+  state.founderDashboard = null;
+  state.lastGrantedCode = null;
   state.founderLoaded = false;
   if (state.appSub === 'founder') state.appSub = 'people';
 }
@@ -93,6 +124,19 @@ async function refreshPeople(search = state.peopleSearch) {
     }
   } else if (error) {
     showToast(error.message || 'Could not load people right now.');
+  }
+}
+
+async function refreshSharedPlans() {
+  if (!state.user) return;
+  const { data, error } = await fetchSharedPlans();
+  if (!error && data && typeof data === 'object') {
+    state.sharedPlans = {
+      mine: data.mine || null,
+      friends: Array.isArray(data.friends) ? data.friends : [],
+      plans: Array.isArray(data.plans) ? data.plans : []
+    };
+    state.sharedPlansLoaded = true;
   }
 }
 
@@ -128,9 +172,18 @@ async function refreshBlocked() {
 
 async function refreshFounder() {
   if (!isFounder()) return;
-  const [reportsRes, appealsRes] = await fetchFounderQueue();
+  const [[reportsRes, appealsRes], dashRes] = await Promise.all([
+    fetchFounderQueue(),
+    fetchFounderDashboard()
+  ]);
   state.founderReports = !reportsRes.error && Array.isArray(reportsRes.data) ? reportsRes.data : [];
   state.founderAppeals = !appealsRes.error && Array.isArray(appealsRes.data) ? appealsRes.data : [];
+  if (!dashRes.error && dashRes.data && typeof dashRes.data === 'object') {
+    state.founderDashboard = dashRes.data;
+    if (typeof dashRes.data.settings?.community_open === 'boolean') {
+      state.communityOpen = dashRes.data.settings.community_open;
+    }
+  }
   state.founderLoaded = true;
 }
 
@@ -140,8 +193,12 @@ async function loadAuthenticatedViews(force = false) {
   if (state.view === 'app' && state.appSub === 'people' && (force || !state.peopleLoaded)) {
     tasks.push(refreshPeople(state.peopleSearch));
   }
-  if (state.view === 'social' && state.socialSub === 'crews' && (force || !state.crewsLoaded)) {
-    tasks.push(refreshCrews());
+  if (state.view === 'app' && state.appSub === 'people' && (force || !state.sharedPlansLoaded)) {
+    tasks.push(refreshSharedPlans());
+  }
+  if (state.view === 'social' && state.socialSub === 'crews') {
+    if (force || !state.crewsLoaded) tasks.push(refreshCrews());
+    if (force || !state.peopleLoaded) tasks.push(refreshPeople(''));
   }
   if (state.view === 'social' && state.socialSub === 'milestones' && (force || !state.peopleLoaded)) {
     tasks.push(refreshPeople(''));
@@ -573,6 +630,168 @@ function bindEvents() {
     render();
     showToast('Updated crew membership.');
   });
+  on('[data-open-outing]', 'click', e => {
+    state.activeOutingCrewId = e.currentTarget.dataset.openOuting;
+    state.modal = 'outing';
+    render();
+  });
+  document.querySelectorAll('[data-invite-crew-form]').forEach(form => {
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      const crewId = form.dataset.inviteCrewForm;
+      const personId = form.elements.person?.value || '';
+      if (!crewId || !personId) return;
+      const { error } = await inviteToCrew(crewId, personId);
+      if (error) return showToast(error.message || 'Could not send crew invite.');
+      showToast('Crew invite sent.');
+      await refreshCrews();
+      render();
+    });
+  });
+  const outingForm = document.getElementById('crew-outing-form');
+  if (outingForm) outingForm.addEventListener('submit', async e => {
+    e.preventDefault();
+    if (!state.activeOutingCrewId) return;
+    const payload = {
+      crew: state.activeOutingCrewId,
+      title: document.getElementById('outing-title')?.value.trim() || '',
+      place: document.getElementById('outing-place')?.value.trim() || '',
+      starts: document.getElementById('outing-starts')?.value || '',
+      capacity: Number(document.getElementById('outing-capacity')?.value || 8),
+      cost: document.getElementById('outing-cost')?.value.trim() || 'Ask host',
+      accessibility: document.getElementById('outing-access')?.value.trim() || 'Check with host'
+    };
+    const { error } = await createCrewOuting(payload);
+    if (error) return showToast(error.message || 'Could not create outing.');
+    state.modal = null;
+    state.activeOutingCrewId = null;
+    await refreshCrews();
+    render();
+    showToast('Crew outing shared.');
+  });
+  on('[data-reserve-outing]', 'click', async e => {
+    const id = e.currentTarget.dataset.reserveOuting;
+    const rev = Number(e.currentTarget.dataset.rev || 1);
+    const { error } = await reserveCrewSeat(id, rev);
+    if (error) return showToast(error.message || 'Could not reserve seat.');
+    await refreshCrews();
+    render();
+    showToast('Your seat is saved.');
+  });
+  on('[data-release-outing]', 'click', async e => {
+    const id = e.currentTarget.dataset.releaseOuting;
+    const { error } = await releaseCrewSeat(id);
+    if (error) return showToast(error.message || 'Could not release seat.');
+    await refreshCrews();
+    render();
+    showToast('Seat released.');
+  });
+  on('[data-cancel-outing]', 'click', async e => {
+    const id = e.currentTarget.dataset.cancelOuting;
+    if (!window.confirm('Cancel this crew outing and clear all reservations?')) return;
+    const { error } = await cancelCrewOuting(id);
+    if (error) return showToast(error.message || 'Could not cancel outing.');
+    await refreshCrews();
+    render();
+    showToast('Outing cancelled.');
+  });
+  on('[data-open-discussion]', 'click', async e => {
+    const id = e.currentTarget.dataset.openDiscussion;
+    const allOutings = state.crewsList.flatMap(g => (g.outings || []).map(o => ({ ...o, crewName: g.title })));
+    state.activeDiscussionOuting = allOutings.find(o => o.id === id) || { id, title: 'Outing discussion' };
+    const { data, error } = await fetchOutingDiscussion(id);
+    if (error) return showToast(error.message || 'Could not load discussion.');
+    state.activeDiscussionComments = Array.isArray(data) ? [...data].reverse() : [];
+    state.modal = 'discussion';
+    render();
+  });
+  const commentForm = document.getElementById('outing-comment-form');
+  if (commentForm) commentForm.addEventListener('submit', async e => {
+    e.preventDefault();
+    const outingId = state.activeDiscussionOuting?.id;
+    const body = document.getElementById('outing-comment-input')?.value.trim() || '';
+    if (!outingId || !body) return;
+    const { error } = await postOutingComment(outingId, body);
+    if (error) return showToast(error.message || 'Could not post comment.');
+    const { data } = await fetchOutingDiscussion(outingId);
+    state.activeDiscussionComments = Array.isArray(data) ? [...data].reverse() : [];
+    render();
+    showToast('Comment posted.');
+  });
+  on('[data-remove-comment]', 'click', async e => {
+    const commentId = e.currentTarget.dataset.removeComment;
+    const outingId = state.activeDiscussionOuting?.id;
+    if (!outingId || !commentId) return;
+    if (!window.confirm('Remove this comment from the discussion?')) return;
+    const { error } = await removeOutingComment(outingId, commentId);
+    if (error) return showToast(error.message || 'Could not remove comment.');
+    const { data } = await fetchOutingDiscussion(outingId);
+    state.activeDiscussionComments = Array.isArray(data) ? [...data].reverse() : [];
+    render();
+    showToast('Comment removed.');
+  });
+
+  // Free Tonight & Go Together (live shared_plans)
+  on('[data-hide-avail]', 'click', async () => {
+    const { error } = await hideAvailability();
+    if (error) return showToast(error.message || 'Could not hide availability.');
+    await refreshSharedPlans();
+    render();
+    showToast('Availability hidden.');
+  });
+  on('[data-open-propose]', 'click', async e => {
+    state.proposePersonId = e.currentTarget.dataset.openPropose || '';
+    if (!state.peopleLoaded) await refreshPeople('');
+    state.modal = 'propose';
+    render();
+  });
+  on('[data-agree-plan]', 'click', async e => {
+    const id = e.currentTarget.dataset.agreePlan;
+    if (!window.confirm('Agree to go together and reveal the destination? You can still withdraw.')) return;
+    const { error } = await agreeGoTogether(id);
+    if (error) return showToast(error.message || 'Could not confirm plan.');
+    await refreshSharedPlans();
+    render();
+    showToast('Plan agreed. Destination is now visible.');
+  });
+  on('[data-withdraw-plan]', 'click', async e => {
+    const id = e.currentTarget.dataset.withdrawPlan;
+    const { error } = await withdrawGoTogether(id);
+    if (error) return showToast(error.message || 'Could not update invitation.');
+    await refreshSharedPlans();
+    render();
+    showToast('Invitation removed.');
+  });
+  const availForm = document.getElementById('available-form');
+  if (availForm) availForm.addEventListener('submit', async e => {
+    e.preventDefault();
+    const activity = document.getElementById('avail-activity')?.value || 'Coffee';
+    const area = document.getElementById('avail-area')?.value || 'Omaha area';
+    const until = document.getElementById('avail-until')?.value || '';
+    const { error } = await shareAvailability({ activity, area, until });
+    if (error) return showToast(error.message || 'Could not share availability.');
+    state.modal = null;
+    await refreshSharedPlans();
+    render();
+    showToast('Availability shared with accepted friends.');
+  });
+  const proposeForm = document.getElementById('propose-form');
+  if (proposeForm) proposeForm.addEventListener('submit', async e => {
+    e.preventDefault();
+    const person = document.getElementById('propose-person')?.value || '';
+    const area = document.getElementById('propose-area')?.value || 'Omaha area';
+    const destination = document.getElementById('propose-dest')?.value.trim() || '';
+    const starts = document.getElementById('propose-starts')?.value || '';
+    const hours = document.getElementById('propose-hours')?.value || '2';
+    const consent = Boolean(document.getElementById('propose-consent')?.checked);
+    if (!consent) return showToast('Please confirm you agree to reveal the destination upon acceptance.');
+    const { error } = await proposeGoTogether({ person, area, destination, starts, hours });
+    if (error) return showToast(error.message || 'Could not send invitation.');
+    state.modal = null;
+    await refreshSharedPlans();
+    render();
+    showToast('Go Together invitation sent.');
+  });
 
   // Milestone cheer reactions
   on('[data-cheer]', 'click', async e => {
@@ -657,9 +876,14 @@ function bindEvents() {
     e.preventDefault();
     const text = document.getElementById('fb-text').value.trim();
     const ctx = `${getCity().name}, ${state.device}`;
-    state.inbox.unshift({ id: `fb-${Date.now()}`, type: state.fbType, ctx, text, done: false });
-    saveLocal('so_inbox', state.inbox);
-    await insertV3Row('feedback_reports', { kind: state.fbType, city_slug: state.citySlug, context: ctx, body: text, user_id: state.user?.id || null });
+    if (state.user) {
+      const { error } = await submitMemberFeedback(`${state.fbType} | ${text}`);
+      if (error) return showToast(error.message || 'Could not send feedback right now.');
+    } else {
+      state.inbox.unshift({ id: `fb-${Date.now()}`, type: state.fbType, ctx, text, done: false });
+      saveLocal('so_inbox', state.inbox);
+      await insertV3Row('feedback_reports', { kind: state.fbType, city_slug: state.citySlug, context: ctx, body: text, user_id: null });
+    }
     state.modal = null;
     render();
     showToast(`${state.fbType} sent. Thank you.`);
@@ -669,6 +893,15 @@ function bindEvents() {
   const authForm = document.getElementById('auth-form');
   if (authForm) authForm.addEventListener('submit', async e => {
     e.preventDefault();
+    if (state.authTab === 'newpass') {
+      const password = document.getElementById('auth-password').value;
+      const { error } = await supabase.auth.updateUser({ password });
+      if (error) return showToast(error.message);
+      state.modal = null;
+      state.authTab = 'login';
+      render();
+      return showToast('Password updated.');
+    }
     const email = document.getElementById('auth-email').value.trim();
     if (state.authTab === 'reset') {
       const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin + window.location.pathname });
@@ -811,13 +1044,15 @@ function bindEvents() {
   if (profFaithToggle) profFaithToggle.addEventListener('change', async e => {
     if (!state.user) return;
     const checked = e.target.checked;
-    const { error } = await callMemberAction('set_content_options', { faith: checked });
+    const { data, error } = await callMemberAction('set_content_options', { faith: checked });
     if (error) {
       e.target.checked = !checked;
       return showToast(error.message || 'Could not update preference.');
     }
-    state.faithEnabled = checked;
-    showToast(checked ? 'Private faith resources turned on.' : 'Private faith resources turned off.');
+    state.faithEnabled = data?.enabled === true;
+    state.faithData = state.faithEnabled ? data : null;
+    render();
+    showToast(state.faithEnabled ? 'Private faith resources turned on.' : 'Private faith resources turned off.');
   });
 
   const profForm = document.getElementById('profile-form');
@@ -982,17 +1217,68 @@ function bindEvents() {
     showToast('Submission declined');
     render();
   });
+  on('[data-founder-switch]', 'click', async e => {
+    if (!isFounder()) return;
+    const name = e.currentTarget.dataset.founderSwitch;
+    const nextEnabled = e.currentTarget.dataset.next === 'on';
+    const msg = name === 'community_open'
+      ? (nextEnabled ? 'Resume community activity for all members?' : 'Pause new messages, connections, comments and shared plans for everyone?')
+      : `${nextEnabled ? 'Resume' : 'Pause'} ${name}?`;
+    if (!window.confirm(msg)) return;
+    const { error } = await toggleFounderSwitch(name, nextEnabled);
+    if (error) return showToast(error.message || 'Could not update setting.');
+    await refreshFounder();
+    render();
+    showToast('Setting updated.');
+  });
+  const grantCodeForm = document.getElementById('grant-code-form');
+  if (grantCodeForm) grantCodeForm.addEventListener('submit', async e => {
+    e.preventDefault();
+    if (!isFounder()) return;
+    const email = document.getElementById('grant-code-email')?.value.trim() || '';
+    if (!email) return;
+    const { data, error } = await grantFoundingCode(email);
+    if (error || !data) return showToast(error?.message || 'Could not create code.');
+    state.lastGrantedCode = data;
+    await refreshFounder();
+    render();
+    showToast('Founding code created.');
+  });
+  on('[data-cancel-code]', 'click', async e => {
+    if (!isFounder()) return;
+    const id = e.currentTarget.dataset.cancelCode;
+    if (!window.confirm('Revoke this founding code?')) return;
+    const { error } = await cancelFoundingCode(id);
+    if (error) return showToast(error.message || 'Could not revoke code.');
+    await refreshFounder();
+    render();
+    showToast('Code revoked.');
+  });
+  on('[data-feedback-done]', 'click', async e => {
+    if (!isFounder()) return;
+    const id = e.currentTarget.dataset.feedbackDone;
+    const { error } = await markFeedbackDone(id);
+    if (error) return showToast(error.message || 'Could not update feedback.');
+    await refreshFounder();
+    render();
+    showToast('Feedback marked read.');
+  });
 }
 
 async function hydrateMember({ respectUrlCity = false } = {}) {
   if (!state.user) return;
-  const bundle = await loadMemberBundle(state.user.id);
+  const [bundle, statusRes] = await Promise.all([
+    loadMemberBundle(state.user.id),
+    fetchCommunityStatus().catch(() => ({ data: null }))
+  ]);
   state.membership = bundle.membership;
   state.profile = bundle.profile;
   state.safetyStatus = bundle.safetyStatus;
-  if (typeof bundle.contentOptions?.faith === 'boolean') {
-    state.faithEnabled = bundle.contentOptions.faith;
+  if (typeof statusRes?.data?.open === 'boolean') {
+    state.communityOpen = statusRes.data.open;
   }
+  state.faithEnabled = bundle.contentOptions?.enabled === true;
+  state.faithData = state.faithEnabled ? bundle.contentOptions : null;
   if (bundle.profile) {
     state.profileDraft = {
       handle: bundle.profile.handle || '',
@@ -1068,9 +1354,16 @@ async function init() {
     scrollToTopInstant();
   });
 
-  supabase.auth.onAuthStateChange(async (_evt, session) => {
+  supabase.auth.onAuthStateChange(async (evt, session) => {
     state.session = session;
     state.user = session?.user || null;
+    if (evt === 'PASSWORD_RECOVERY') {
+      state.view = 'app';
+      state.modal = 'auth';
+      state.authTab = 'newpass';
+      render();
+      return;
+    }
     if (state.user) {
       await hydrateMember({ respectUrlCity: new URLSearchParams(window.location.search).has('city') });
       await loadAuthenticatedViews(true);

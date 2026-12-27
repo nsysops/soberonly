@@ -189,6 +189,7 @@ export const state = {
   digestDay: 'Sunday morning',
   // Privacy defaults strictly OFF until explicitly opted in by signed-in user
   faithEnabled: false,
+  faithData: null,
   period: 'today', // 'today' | 'tonight' | 'tomorrow' | 'weekend' | 'date' | 'week'
   selectedDate: '',
   formatFilter: '', // '' | 'open' | 'wheelchair' | 'online' | 'spanish'
@@ -206,14 +207,23 @@ export const state = {
   peopleLoaded: false,
   activePersonId: null,
   activeMessages: [],
+  sharedPlans: { mine: null, friends: [], plans: [] },
+  sharedPlansLoaded: false,
+  proposePersonId: '',
+  communityOpen: true,
   crewsList: [],
   crewsLoaded: false,
+  activeOutingCrewId: null,
+  activeDiscussionOuting: null,
+  activeDiscussionComments: [],
   blockedList: [],
   founderReports: [],
   founderAppeals: [],
+  founderDashboard: null,
+  lastGrantedCode: null,
   founderLoaded: false,
-  modal: null, // 'city' | 'lfc' | 'fb' | 'auth' | 'legal'
-  authTab: 'login', // 'login' | 'join' | 'reset'
+  modal: null, // 'city' | 'lfc' | 'fb' | 'auth' | 'legal' | 'available' | 'propose' | 'outing' | 'discussion'
+  authTab: 'login', // 'login' | 'join' | 'reset' | 'newpass'
   fbType: 'Feedback',
   legalTab: 'privacy', // 'privacy' | 'guidelines' | 'story'
   session: null,

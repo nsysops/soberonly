@@ -68,6 +68,10 @@ export function renderSocial() {
         </div>
       </div>`;
     } else {
+      const friends = state.peopleList.filter(p => p.relation === 'friend');
+      const allOutings = state.crewsList
+        .flatMap(g => (Array.isArray(g.outings) ? g.outings : []).map(o => ({ ...o, crewName: g.title, mine: g.mine, host: g.host })))
+        .sort((a, b) => String(a.starts || '').localeCompare(String(b.starts || '')));
       body = `<div class="stack-md">
         <div class="section-head" style="margin-bottom:0">
           <div>
@@ -88,14 +92,50 @@ export function renderSocial() {
                 <strong style="font-size:16px">${escapeHtml(c.title)}</strong>
                 <span class="pill pill-soft">@${escapeHtml(c.host || 'host')}</span>
               </div>
-              <p class="muted">${c.joined ? 'Member' : c.mine ? 'Hosted by you' : 'Invited'}</p>
+              <p class="muted">${c.mine ? 'Hosted by you' : c.joined ? 'Member' : 'Invited'}</p>
+              ${c.mine && friends.length ? `
+                <form data-invite-crew-form="${escapeHtml(c.id)}" class="row-gap" style="margin-top:4px">
+                  <select class="select" name="person" style="flex:1;min-width:120px;height:34px;font-size:12px">
+                    ${friends.map(f => `<option value="${escapeHtml(f.id)}">@${escapeHtml(f.handle)}</option>`).join('')}
+                  </select>
+                  <button type="submit" class="btn btn-sm btn-outline">Invite</button>
+                </form>
+              ` : ''}
               <div class="row-gap" style="margin-top:auto">
-                ${c.mine ? `<span class="pill pill-gold-soft">Host</span>` : c.joined
-                  ? `<button class="btn btn-sm btn-outline" data-leave-crew="${escapeHtml(c.id)}">Leave crew</button>`
-                  : `<button class="btn btn-sm btn-sky" data-join-crew="${escapeHtml(c.id)}">Join crew</button>
-                     <button class="btn btn-sm btn-soft" data-leave-crew="${escapeHtml(c.id)}">Decline</button>`}
+                ${c.mine
+                  ? `<span class="pill pill-gold-soft">Host</span>
+                     <button class="btn btn-sm btn-sky" data-open-outing="${escapeHtml(c.id)}">New outing</button>`
+                  : c.joined
+                    ? `<button class="btn btn-sm btn-outline" data-leave-crew="${escapeHtml(c.id)}">Leave crew</button>`
+                    : `<button class="btn btn-sm btn-sky" data-join-crew="${escapeHtml(c.id)}">Join crew</button>
+                       <button class="btn btn-sm btn-soft" data-leave-crew="${escapeHtml(c.id)}">Decline</button>`}
               </div>
             </article>`).join('')}
+          </div>
+          <div class="stack-sm">
+            <h2 class="tight" style="font-size:20px;font-weight:800">Upcoming crew outings (${allOutings.length})</h2>
+            ${allOutings.length ? allOutings.map(o => `<article class="card">
+              <div class="row-between">
+                <span class="pill pill-soft">${escapeHtml(o.crewName)}</span>
+                <span class="muted">Host @${escapeHtml(o.host)}</span>
+              </div>
+              <h3 class="tight" style="font-size:17px;font-weight:800">${escapeHtml(o.title)}</h3>
+              <p class="muted" style="font-weight:700">${escapeHtml(String(o.starts || '').replace('T', ' ').slice(0, 16))} CT</p>
+              ${o.cancelled ? `<p style="font-size:13px;font-weight:700;color:var(--sun-dark)">Cancelled by host</p>` : `
+                <p class="text-sm"><strong>${escapeHtml(o.place)}</strong></p>
+                <p class="muted">Cost: ${escapeHtml(o.cost || 'Ask host')} | Access: ${escapeHtml(o.accessibility || 'Check with host')}</p>
+                <p class="text-sm"><strong>${Number(o.reserved || 0)} of ${Number(o.capacity || 0)} seats reserved</strong></p>
+                <div class="row-gap" style="margin-top:4px">
+                  ${o.mine ? '' : o.going
+                    ? `<button class="btn btn-sm btn-outline" data-release-outing="${escapeHtml(o.id)}">Release my seat</button>`
+                    : Number(o.reserved || 0) >= Number(o.capacity || 0)
+                      ? `<span class="pill pill-soft">Full</span>`
+                      : `<button class="btn btn-sm btn-mint" data-reserve-outing="${escapeHtml(o.id)}" data-rev="${Number(o.revision || 1)}">Save my seat</button>`}
+                  <button class="btn btn-sm btn-ink" data-open-discussion="${escapeHtml(o.id)}">Discussion</button>
+                  ${o.mine ? `<button class="btn-danger-ghost" data-cancel-outing="${escapeHtml(o.id)}">Cancel outing</button>` : ''}
+                </div>
+              `}
+            </article>`).join('') : `<div class="card"><p class="text-sm">No upcoming outings yet. Hosts can click New outing on a crew above.</p></div>`}
           </div>
         ` : `<div class="card"><p class="text-sm">No crews yet. Create one above to invite accepted friends.</p></div>`}
       </div>`;

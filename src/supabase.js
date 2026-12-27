@@ -158,6 +158,30 @@ export const fetchCrews = () => callMemberAction('crews', { version: 2 });
 export const createCrew = title => callMemberAction('crew', { title });
 export const joinCrew = crewId => callMemberAction('join', { crew: crewId });
 export const leaveCrew = crewId => callMemberAction('leave', { crew: crewId });
+export const inviteToCrew = (crew, person) => callMemberAction('invite', { crew, person });
+export const createCrewOuting = ({ crew, title, place, starts, capacity, cost, accessibility }) =>
+  callMemberAction('outing', { crew, title, place, starts, capacity: Number(capacity), cost, accessibility });
+export const cancelCrewOuting = outing => callMemberAction('cancel', { outing });
+export const reserveCrewSeat = (outing, revision) => callMemberAction('reserve', { outing, revision: Number(revision) });
+export const releaseCrewSeat = outing => callMemberAction('release', { outing });
+export const fetchOutingDiscussion = outing => callMemberAction('discuss', { outing });
+export const postOutingComment = (outing, body) => callMemberAction('comment', { outing, body });
+export const removeOutingComment = (outing, id) => callMemberAction('remove_comment', { outing, id });
+export const fetchSharedPlans = () => callMemberAction('shared_plans');
+export const shareAvailability = ({ activity, area, until }) => callMemberAction('available', { activity, area, until });
+export const hideAvailability = () => callMemberAction('hide_status');
+export const proposeGoTogether = ({ person, area, destination, starts, hours }) =>
+  callMemberAction('propose', { person, area, destination, starts, hours: String(hours), consent: 'yes' });
+export const agreeGoTogether = id => callMemberAction('agree', { id, consent: 'yes' });
+export const withdrawGoTogether = id => callMemberAction('withdraw', { id });
+export const fetchCommunityStatus = () => callMemberAction('community_status');
+export const fetchFounderDashboard = () => callMemberAction('dashboard');
+export const toggleFounderSwitch = (name, enabled) =>
+  callMemberAction('switch', name === 'community_open' ? { name, enabled, confirm: 'yes' } : { name, enabled });
+export const grantFoundingCode = email => callMemberAction('grant_code', { email });
+export const cancelFoundingCode = id => callMemberAction('cancel_code', { id });
+export const markFeedbackDone = id => callMemberAction('feedback_done', { id });
+export const submitMemberFeedback = body => callMemberAction('feedback', { body });
 export const fetchBlocked = () => callMemberAction('blocked');
 export const exportAccountData = () => callMemberAction('export');
 export const requestAccountDeletion = confirmation => callMemberAction('request_deletion', { confirmation });
