@@ -31,13 +31,14 @@ export async function fetchOfficialUpdates() {
         continue;
       }
       const normTitle = String(it.title || '').trim().toLowerCase();
-      if (normTitle && seenTitles.has(normTitle)) continue;
-      if (normTitle) seenTitles.add(normTitle);
+      const dedupeKey = `${normTitle}|${it.date || ''}|${it.time || ''}`;
+      if (normTitle && seenTitles.has(dedupeKey)) continue;
+      if (normTitle) seenTitles.add(dedupeKey);
       events.push({
         id: it.id || row.record_key,
-        title: it.title || 'Sober Event',
-        kind: it.kind === 'Recovery' ? 'Recovery' : 'Social',
-        social: it.social || (it.kind === 'Recovery' ? 'Recovery event' : 'Sober event'),
+        title: it.title || 'Community event',
+        kind: it.kind || 'City',
+        social: typeof it.social === 'string' ? it.social.trim() : '',
         date: it.date || '',
         time: it.time || '',
         endDate: it.endDate || it.date || '',

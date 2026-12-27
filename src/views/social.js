@@ -1,8 +1,10 @@
-import { CHEER_REACTIONS, EXAMPLE_LFC_PREVIEWS, EXAMPLE_CREW_PREVIEWS, EXAMPLE_MILESTONE_PREVIEWS } from '../data/seed.js';
-import { state, logoSvg, escapeHtml, avatarHtml, getCity } from '../state.js';
+import { CHEER_REACTIONS } from '../data/seed.js';
+import { state, logoSvg, escapeHtml, avatarHtml, getCity, getCityContext } from '../state.js';
 
 export function renderSocial() {
+  const ctx = getCityContext();
   const city = getCity();
+  const isLive = ctx.status === 'live';
   const subTabs = [
     ['company', 'Looking for company'],
     ['crews', 'Crews'],
@@ -16,9 +18,13 @@ export function renderSocial() {
       <div>
         <p class="eyebrow eyebrow-sky">Looking for company</p>
         <h1 class="h2" style="font-size:clamp(26px, 3.4vw, 38px)">Nobody has to go alone.</h1>
-        <p class="lead">Going to a sober event or activity in ${escapeHtml(city.short)}? Draft a plan or invite accepted friends privately in the Member App.</p>
+        <p class="lead">${isLive
+          ? `Going to a sober event or activity in ${escapeHtml(city.short)}? Draft a plan or invite accepted friends privately in the Member App.`
+          : `Community plans are not live in ${escapeHtml(city.short)} yet. Request your city to help us launch there next.`}</p>
       </div>
-      <button class="btn btn-sky" data-open-modal="lfc">+ Post that you are looking</button>
+      ${isLive
+        ? `<button class="btn btn-sky" data-open-modal="lfc">+ Post that you are looking</button>`
+        : `<button class="btn btn-sun" data-fb-open="City request">Request ${escapeHtml(city.short)}</button>`}
     </div>
     ${state.lfc.length ? `
       <div class="grid-4">
@@ -47,30 +53,17 @@ export function renderSocial() {
         }).join('')}
       </div>
     ` : `
-      <div class="stack-md">
-        <p class="muted">Example previews show how posts look in ${escapeHtml(city.short)}. They disappear automatically as real posts arrive.</p>
-        <div class="grid-3">
-          ${EXAMPLE_LFC_PREVIEWS.map(p => `<article class="card lift">
-            <div class="row-between" style="flex-wrap:nowrap">
-              <div class="row-gap" style="flex-wrap:nowrap;min-width:0">
-                ${avatarHtml(p.initial, p.color, 38, '#FFFFFF')}
-                <div style="min-width:0">
-                  <p style="font-size:14px;font-weight:800" class="truncate">${escapeHtml(p.label)}</p>
-                  <p class="muted truncate">${escapeHtml(city.short)}</p>
-                </div>
-              </div>
-              <span class="pill pill-amber">Example</span>
-            </div>
-            <div>
-              <p style="font-size:12px;font-weight:800;color:var(--sky)">${escapeHtml(p.event)}</p>
-              <p class="muted">${escapeHtml(p.when)}</p>
-            </div>
-            <p class="text-sm">${escapeHtml(p.note)}</p>
-            <div class="meta-row" style="margin-top:auto;padding-top:12px;border-top:1px solid var(--soft)">
-              <span style="font-weight:700;color:var(--ink-2)">${escapeHtml(p.spotsLabel)}</span>
-              <button class="btn btn-sm btn-sky" data-open-modal="lfc">Post yours</button>
-            </div>
-          </article>`).join('')}
+      <div class="card" style="padding:28px;gap:12px;max-width:640px">
+        <h2 class="tight" style="font-size:20px;font-weight:800">${isLive ? `No posts in ${escapeHtml(city.short)} yet` : `${escapeHtml(city.short)} is coming soon`}</h2>
+        <p class="text-sm">${isLive
+          ? 'Start the first draft note for an upcoming plan, or browse the schedule to pick something to attend.'
+          : 'We do not show example member posts or events from another city. Request your city or check official recovery directories in Explore.'}</p>
+        <div class="row-gap" style="margin-top:4px">
+          ${isLive
+            ? `<button class="btn btn-sky btn-sm" data-open-modal="lfc">Post that you are looking</button>
+               <button class="btn btn-outline btn-sm" data-view="explore" data-period-nav="upcoming">Explore schedule</button>`
+            : `<button class="btn btn-sun btn-sm" data-fb-open="City request">Request ${escapeHtml(city.short)}</button>
+               <button class="btn btn-outline btn-sm" data-view="cities">Explore cities</button>`}
         </div>
       </div>
     `}`;
@@ -86,20 +79,9 @@ export function renderSocial() {
             <button class="btn btn-outline" style="background:rgba(255,255,255,0.1);color:#fff;border-color:rgba(255,255,255,0.28)" data-auth-open="join">Join free</button>
           </div>
         </div>
-        <p class="muted">Example crews below illustrate how private groups work. Sign in to start your own.</p>
-        <div class="grid-2">
-          ${EXAMPLE_CREW_PREVIEWS.map(c => `<article class="card">
-            <div class="row-between">
-              <strong style="font-size:16px">${escapeHtml(c.title)}</strong>
-              <span class="pill pill-amber">Example</span>
-            </div>
-            <p class="muted">${escapeHtml(c.area)}</p>
-            <p class="text-sm">${escapeHtml(c.note)}</p>
-            <div class="meta-row" style="margin-top:auto;padding-top:10px;border-top:1px solid var(--soft)">
-              <span class="muted" style="font-weight:700">${escapeHtml(c.membersLabel)}</span>
-              <button class="btn btn-sm btn-ink" data-auth-open="login">Sign in to create</button>
-            </div>
-          </article>`).join('')}
+        <div class="card" style="padding:22px;gap:8px;max-width:640px">
+          <strong style="font-size:16px">Private by design</strong>
+          <p class="text-sm">Crews are never listed publicly and only invited friends can view outings or discussions. Create an account to start your own crew.</p>
         </div>
       </div>`;
     } else {
@@ -172,16 +154,9 @@ export function renderSocial() {
               `}
             </article>`).join('') : `<div class="card"><p class="text-sm">No upcoming outings yet. Hosts can click New outing on a crew above.</p></div>`}
           </div>
-        ` : `<div class="stack-sm">
-          <div class="card"><p class="text-sm">No crews yet. Create one above to invite accepted friends.</p></div>
-          <p class="muted">Examples of how crews look once created:</p>
-          <div class="grid-2">
-            ${EXAMPLE_CREW_PREVIEWS.map(c => `<article class="card card-paper">
-              <div class="row-between"><strong>${escapeHtml(c.title)}</strong><span class="pill pill-amber">Example</span></div>
-              <p class="text-sm">${escapeHtml(c.note)}</p>
-              <span class="muted">${escapeHtml(c.membersLabel)}</span>
-            </article>`).join('')}
-          </div>
+        ` : `<div class="card" style="padding:22px;gap:8px">
+          <strong style="font-size:16px">No crews yet</strong>
+          <p class="text-sm">Create your first crew above, then invite accepted friends from People &amp; Chat.</p>
         </div>`}
       </div>`;
     }
@@ -208,7 +183,7 @@ export function renderSocial() {
       <div class="list-card">
         <div class="list-row" style="background:var(--paper)">
           <strong style="font-size:14px">Shared milestones</strong>
-          <span class="muted">${milestones.length ? 'Opted in friends only' : 'Example preview'}</span>
+          <span class="muted">${milestones.length ? 'Opted in members' : 'None shared yet'}</span>
         </div>
         ${milestones.length ? milestones.map(m => {
           const mine = state.cheered[m.id];
@@ -225,17 +200,12 @@ export function renderSocial() {
             </div>
           </div>`;
         }).join('') : `
-          <div class="list-row"><p class="muted">No shared milestones yet. These examples show how celebrations appear once members opt in.</p></div>
-          ${EXAMPLE_MILESTONE_PREVIEWS.map(m => `<div class="list-row">
-            <div class="row-gap">
-              <span class="milestone-avatar-wrap">${avatarHtml(m.initial, '#FF5A2C', 44)}<span class="milestone-badge">${logoSvg(12, '#FF5A2C', '#121318')}</span></span>
-              <div>
-                <p style="font-size:14px"><strong style="color:var(--sun-dark)">${escapeHtml(m.milestone)}</strong> <span class="pill pill-amber" style="margin-left:4px">Example</span></p>
-                <p class="muted">${escapeHtml(m.label)}, ${m.cheers} cheers</p>
-              </div>
+          <div class="list-row">
+            <div class="stack-sm">
+              <p class="text-sm">No shared milestones yet. Milestones only appear here when members opt in inside Profile &amp; Privacy.</p>
+              <div><button class="btn btn-sm btn-outline" data-view="app" data-sub="profile">Manage privacy</button></div>
             </div>
-            <button class="btn btn-sm btn-outline" data-view="app" data-sub="profile">Manage privacy</button>
-          </div>`).join('')}
+          </div>
         `}
       </div>
     </div>`;
@@ -245,10 +215,12 @@ export function renderSocial() {
   <div class="sub-nav">
     <div class="sub-nav-inner">
       <div class="chips-scroll">
-        ${subTabs.map(([k, l]) => `<button class="chip ${state.socialSub === k ? 'active-ink' : ''}" data-social-sub="${k}">${l}</button>`).join('')}
+        ${subTabs.map(([k, l]) => `<button class="chip ${state.socialSub === k ? 'active-ink' : ''}" data-social-sub="${k}" aria-pressed="${state.socialSub === k ? 'true' : 'false'}">${l}</button>`).join('')}
       </div>
       <div class="row-gap">
-        <button class="btn btn-sky btn-sm" data-open-modal="lfc">+ Looking for company</button>
+        ${isLive
+          ? `<button class="btn btn-sky btn-sm" data-open-modal="lfc">+ Looking for company</button>`
+          : `<button class="btn btn-sun btn-sm" data-fb-open="City request">Request ${escapeHtml(city.short)}</button>`}
       </div>
     </div>
   </div>

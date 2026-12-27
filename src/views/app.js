@@ -10,6 +10,9 @@ import {
   formatTime12,
   formatShortDate,
   catPillClass,
+  classifyEvent,
+  resolveNextMeetingDate,
+  eventOverlapsDate,
   isFounder,
   getCity,
   allEvents
@@ -168,9 +171,44 @@ export function renderMemberApp() {
     const savedEvents = [];
     for (const id of state.savedIds) {
       const ev = allEvents().find(x => x.id === id);
-      if (ev) { savedEvents.push({ id: ev.id, title: ev.title, when: `${formatShortDate(ev.date)} ${formatTime12(ev.time)}`, place: ev.place, date: ev.date, time: ev.time || '12:00', tag: ev.social || ev.kind, cat: 'social', dayIdx: null }); continue; }
+      if (ev) {
+        const { cat, tag } = classifyEvent(ev);
+        savedEvents.push({
+          id: ev.id,
+          title: ev.title,
+          when: ev.date ? `${formatShortDate(ev.date)}${ev.time ? `, ${formatTime12(ev.time)}` : ''}` : 'Upcoming',
+          place: ev.place,
+          address: ev.address || '',
+          city: ev.city || city.short,
+          date: ev.date,
+          endDate: ev.endDate || ev.date,
+          end: ev.end || '',
+          time: ev.time || '',
+          tag,
+          cat,
+          isRecovery: cat === 'recovery',
+          dayIdx: null
+        });
+        continue;
+      }
       const mt = state.meetings.find(x => x.id === id);
-      if (mt) savedEvents.push({ id: mt.id, title: mt.title, when: `${mt.dayName} ${formatTime12(mt.time)}`, place: mt.place, date: nowLocal.isoDate, time: mt.time, tag: mt.kind, cat: mt.kind, dayIdx: mt.day });
+      if (mt) {
+        const nextDate = resolveNextMeetingDate(mt, nowLocal);
+        savedEvents.push({
+          id: mt.id,
+          title: mt.title,
+          when: `${formatShortDate(nextDate)}, ${formatTime12(mt.time)}`,
+          place: mt.place,
+          address: mt.address || '',
+          city: mt.city || '',
+          date: nextDate,
+          time: mt.time,
+          tag: mt.kind,
+          cat: mt.kind,
+          isRecovery: true,
+          dayIdx: mt.day
+        });
+      }
     }
     const personal = Array.isArray(state.personalPlans) ? state.personalPlans : [];
     const alertsState = state.user ? state.calendarAlerts : null;
@@ -186,8 +224,9 @@ export function renderMemberApp() {
         const isWeekly = state.weeklyIds.has(ev.id);
         if (ev.dayIdx !== null) {
           if (ev.dayIdx === dayIdx) rows.push({ title: ev.title, time: ev.time, place: ev.place, label: isWeekly ? 'Weekly meeting' : 'Saved meeting' });
-        } else if (ev.date === iso) {
-          rows.push({ title: ev.title, time: ev.time, place: ev.place, label: 'Saved event' });
+        } else if (eventOverlapsDate(ev, iso)) {
+          const rowTime = ev.date === iso ? (ev.time || '00:00') : '00:00';
+          rows.push({ title: ev.title, time: rowTime, place: ev.place, label: ev.isRecovery ? 'Recovery event' : 'Saved event' });
         }
       }
       for (const pp of personal) {
@@ -273,8 +312,8 @@ export function renderMemberApp() {
             </div>
           </div>
           <div class="chips">
-            <button class="chip ${state.calendarSub === 'list' ? 'active-ink' : ''}" data-cal-sub="list">Saved list</button>
-            <button class="chip ${state.calendarSub === 'week' ? 'active-ink' : ''}" data-cal-sub="week">My Week</button>
+            <button class="chip ${state.calendarSub === 'list' ? 'active-ink' : ''}" data-cal-sub="list" aria-pressed="${state.calendarSub === 'list' ? 'true' : 'false'}">Saved list</button>
+            <button class="chip ${state.calendarSub === 'week' ? 'active-ink' : ''}" data-cal-sub="week" aria-pressed="${state.calendarSub === 'week' ? 'true' : 'false'}">My Week</button>
           </div>
 
           ${state.calendarSub === 'week' ? `
@@ -316,7 +355,7 @@ export function renderMemberApp() {
                 <p class="text-sm">${escapeHtml(ev.place)}</p>
                 <div class="row-gap" style="margin-top:6px">
                   <button class="btn btn-sm ${rep ? 'btn-mint' : 'btn-outline'}" data-toggle-weekly="${escapeHtml(ev.id)}">${rep ? 'Repeats weekly' : 'Repeat weekly'}</button>
-                  <button class="btn btn-sm btn-ink" data-ics-saved="${escapeHtml(ev.id)}">Reminder .ics</button>
+                  <button class="btn btn-sm btn-ink" data-ics-saved="${escapeHtml(ev.id)}" data-ics-date="${escapeHtml(ev.date || '')}" data-ics-time="${escapeHtml(ev.time || '')}">Reminder .ics</button>
                   <button class="btn-danger-ghost" data-remove-saved="${escapeHtml(ev.id)}">Remove</button>
                 </div>
               </div>`;
@@ -721,7 +760,7 @@ export function renderMemberApp() {
           : `<button class="btn btn-ink btn-sm" data-auth-open="login">Sign in</button>`}
       </div>
       <div class="chips-scroll">
-        ${subTabs.map(([k, l]) => `<button class="chip ${state.appSub === k ? 'active-ink' : ''}" data-app-sub="${k}">${l}</button>`).join('')}
+        ${subTabs.map(([k, l]) => `<button class="chip ${state.appSub === k ? 'active-ink' : ''}" data-app-sub="${k}" aria-pressed="${state.appSub === k ? 'true' : 'false'}">${l}</button>`).join('')}
       </div>
     </div>
   </div>

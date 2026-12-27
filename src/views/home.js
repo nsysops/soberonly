@@ -1,5 +1,4 @@
 import { APP_STORES, SOCIAL_LINKS } from '../config.js';
-import { EXAMPLE_LFC_PREVIEWS } from '../data/seed.js';
 import {
   state,
   logoSvg,
@@ -12,8 +11,8 @@ import {
   getCityContext,
   getCityDirectories,
   allEvents,
-  filteredSchedule,
-  getHeroHighlights
+  getHeroHighlights,
+  getHomePreview
 } from '../state.js';
 
 export function renderBanner() {
@@ -75,10 +74,11 @@ export function renderHome() {
   const dirs = getCityDirectories(city);
   const arrowRight = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>';
 
-  const heroItems = isLive ? getHeroHighlights() : [];
-  const totalLiveListings = isLive ? state.meetings.length + allEvents().length : 0;
-  const scheduleAll = isLive ? filteredSchedule() : [];
-  const previewItems = scheduleAll.slice(0, 3);
+  const hero = isLive ? getHeroHighlights() : { mode: 'today', items: [] };
+  const heroItems = hero.items;
+  const meetingCount = isLive ? state.meetings.length : 0;
+  const totalLiveListings = isLive ? meetingCount + allEvents().length : 0;
+  const previewItems = isLive ? getHomePreview() : [];
 
   return `
   <section class="hero">
@@ -87,18 +87,18 @@ export function renderHome() {
         <p class="eyebrow eyebrow-sun">Strictly sober social network <span style="color:var(--line-2)">/</span> <span style="color:var(--sky)">${isLive ? 'Omaha metro live' : `Coming soon to ${escapeHtml(city.short)}`}</span></p>
         <h1>Find your people.<br /><span>Live your life.</span></h1>
         <p class="hero-sub">${isLive
-          ? `Real sober plans and ${state.meetings.length} verified AA and NA meetings in <strong>${escapeHtml(city.short)}</strong>. Private calendars, real friendships, zero alcohol.`
+          ? `Real sober plans and ${meetingCount} ${meetingCount === 1 ? 'meeting' : 'meetings'} in <strong>${escapeHtml(city.short)}</strong>. Private calendars, real friendships, zero alcohol.`
           : `SoberOnly is not live in <strong>${escapeHtml(city.name)}</strong> yet. Use the official recovery directories below or request your city so we launch there next.`}</p>
         <div class="hero-actions">
           ${isLive
-            ? `<button class="btn btn-sun btn-lg" data-view="explore">Explore Tonight ${arrowRight}</button>
+            ? `<button class="btn btn-sun btn-lg" data-view="explore" data-period-nav="tonight">Explore Tonight ${arrowRight}</button>
                <button class="btn btn-outline btn-lg" data-open-modal="city">Change city</button>`
             : `<button class="btn btn-sun btn-lg" data-fb-open="City request">Request ${escapeHtml(city.short)}</button>
                ${city.nearby ? `<button class="btn btn-outline btn-lg" data-pick-place="${escapeHtml(city.nearby.name)}|${escapeHtml(city.nearby.state)}">Browse ${escapeHtml(city.nearby.name)} (~${city.nearby.miles} mi)</button>` : `<button class="btn btn-outline btn-lg" data-open-modal="city">Change city</button>`}`}
         </div>
         <div class="hero-stats">
-          <span>${isLive ? `${totalLiveListings} verified listings` : 'Official directories ready'}</span>
-          <span>100% alcohol free</span>
+          <span>${isLive ? `${totalLiveListings} ${totalLiveListings === 1 ? 'listing' : 'listings'}` : 'Official directories ready'}</span>
+          <span>No bars or alcohol events</span>
           <button style="font-weight:700;color:var(--sky)" data-legal-open="story">Our story</button>
         </div>
       </div>
@@ -109,7 +109,7 @@ export function renderHome() {
           <div class="hero-photo-scrim"></div>
           <div class="hero-photo-meta">
             <div>
-              <p class="eyebrow eyebrow-gold">${isLive ? `Today in ${escapeHtml(city.short)}` : `Coming soon · ${escapeHtml(city.state)}`}</p>
+              <p class="eyebrow eyebrow-gold">${isLive ? `${hero.mode === 'upcoming' ? 'Upcoming' : 'Today'} in ${escapeHtml(city.short)}` : `Coming soon · ${escapeHtml(city.state)}`}</p>
               <p class="tight" style="font-size:20px;font-weight:800;margin-top:2px">${formatShortDate(now.isoDate)}</p>
             </div>
             <span class="pill pill-glass">${escapeHtml(now.label)}</span>
@@ -117,7 +117,7 @@ export function renderHome() {
         </div>
         <div>
           ${isLive && heroItems.length ? heroItems.map(item => `
-            <button class="hero-board-row" data-view="explore">
+            <button class="hero-board-row" data-view="explore" data-period-nav="${hero.mode}">
               <div class="row-gap" style="width:100%;justify-content:space-between;flex-wrap:nowrap">
                 <span class="pill ${catPillClass(item.cat)}" style="flex-shrink:0">${escapeHtml(item.tag)}</span>
                 <span class="muted truncate" style="flex-shrink:1">${escapeHtml(item.when)}</span>
@@ -175,31 +175,18 @@ export function renderHome() {
           }).join('')}
         </div>
       ` : `
-        <p class="muted" style="margin-bottom:10px">Example layouts below show how plans appear. They clear automatically once real posts are added.</p>
-        <div class="h-strip">
-          ${EXAMPLE_LFC_PREVIEWS.map(p => `
-            <article class="card card-paper lift" style="padding:16px;gap:8px">
-              <div class="row-between" style="flex-wrap:nowrap">
-                <div class="row-gap" style="flex-wrap:nowrap;min-width:0">
-                  ${avatarHtml(p.initial, p.color, 34, '#F7F5F0')}
-                  <div style="min-width:0">
-                    <p style="font-size:14px;font-weight:800" class="truncate">${escapeHtml(p.label)}</p>
-                    <p class="muted truncate">${escapeHtml(city.short)}</p>
-                  </div>
-                </div>
-                <span class="pill pill-amber">Example</span>
-              </div>
-              <div>
-                <p style="font-size:12px;font-weight:800;color:var(--sky)" class="truncate">${escapeHtml(p.event)}</p>
-                <p class="muted truncate">${escapeHtml(p.when)}</p>
-              </div>
-              <p class="text-sm">${escapeHtml(p.note)}</p>
-              <div class="meta-row" style="margin-top:auto;padding-top:10px;border-top:1px solid var(--line)">
-                <span style="font-weight:700;color:var(--ink-2)">${escapeHtml(p.spotsLabel)}</span>
-                <button class="btn btn-sm btn-sky" data-open-modal="lfc">Post yours</button>
-              </div>
-            </article>
-          `).join('')}
+        <div class="card card-paper" style="padding:20px;gap:10px">
+          <strong style="font-size:16px">${isLive ? `No Looking for company posts in ${escapeHtml(city.short)} yet.` : `Looking for company is not live in ${escapeHtml(city.short)} yet.`}</strong>
+          <p class="text-sm">${isLive
+            ? 'Save a draft plan for yourself or invite accepted friends privately inside the Member App.'
+            : 'Request your city so we launch local calendars and community plans there next.'}</p>
+          <div class="row-gap" style="margin-top:4px">
+            ${isLive
+              ? `<button class="btn btn-sm btn-sky" data-open-modal="lfc">Post that you are looking</button>
+                 <button class="btn btn-sm btn-outline" data-view="explore" data-period-nav="upcoming">Explore schedule</button>`
+              : `<button class="btn btn-sm btn-sun" data-fb-open="City request">Request ${escapeHtml(city.short)}</button>
+                 <button class="btn btn-sm btn-outline" data-view="cities">Explore cities</button>`}
+          </div>
         </div>
       `}
     </div>
@@ -211,14 +198,14 @@ export function renderHome() {
       <div class="section-head-inline">
         <div>
           <p class="eyebrow eyebrow-sun">Coming up in ${escapeHtml(city.short)}</p>
-          <h2 class="h2-sm">Verified sober plans &amp; meetings.</h2>
+          <h2 class="h2-sm">Local plans &amp; meetings.</h2>
         </div>
-        <button class="btn btn-ghost btn-sm" style="color:var(--sun);font-weight:700" data-view="explore">See all ${totalLiveListings} ${arrowRight}</button>
+        <button class="btn btn-ghost btn-sm" style="color:var(--sun);font-weight:700" data-view="explore" data-period-nav="upcoming">See all ${totalLiveListings} ${arrowRight}</button>
       </div>
       <div class="h-strip">
         ${previewItems.map(item => {
           const saved = state.savedIds.has(item.id);
-          const barColor = item.cat === 'AA' || item.cat === 'NA' ? 'var(--sky)' : item.cat === 'activity' ? 'var(--mint)' : 'var(--sun)';
+          const barColor = item.cat === 'AA' || item.cat === 'NA' || item.cat === 'recovery' ? 'var(--sky)' : item.cat === 'activity' ? 'var(--mint)' : 'var(--sun)';
           return `<article class="card card-flush lift">
             ${item.img ? `<img class="card-media" style="height:132px" src="${item.img}" alt="${escapeHtml(item.title)}" />` : `<div class="card-bar" style="background:${barColor}"></div>`}
             <div class="card-body" style="padding:14px;gap:6px">
@@ -230,7 +217,7 @@ export function renderHome() {
               <p class="text-sm truncate">${escapeHtml([item.place, item.city].filter(Boolean).join(', '))}</p>
               <div class="card-actions" style="grid-template-columns:1fr 1fr;padding-top:10px">
                 <button class="action-btn ${saved ? 'saved' : ''}" data-save-item="${escapeHtml(item.id)}">${saved ? 'Saved' : 'Save'}</button>
-                <button class="action-btn sky" data-ics-item="${escapeHtml(item.id)}">Add reminder</button>
+                <button class="action-btn sky" data-ics-item="${escapeHtml(item.id)}" data-ics-date="${escapeHtml(item.date || '')}" data-ics-time="${escapeHtml(item.time || '')}">Add reminder</button>
               </div>
             </div>
           </article>`;

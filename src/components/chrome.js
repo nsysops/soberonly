@@ -1,4 +1,4 @@
-import { SOCIAL_LINKS } from '../config.js';
+import { SOCIAL_LINKS, RULES_VERSION } from '../config.js';
 import { US_STATES } from '../markets.js';
 import {
   state,
@@ -282,12 +282,17 @@ export function renderModal() {
         <form class="modal-body" id="auth-form">
           <div>
             <h2 class="tight" style="font-size:22px;font-weight:800">${isNewPass ? 'Set a new password' : isReset ? 'Reset password' : isJoin ? 'Join SoberOnly' : 'Welcome back'}</h2>
-            <p class="muted" style="margin-top:4px">${isNewPass ? 'Choose a strong password with at least 8 characters.' : isReset ? 'We will email you a secure password reset link.' : 'Sign in with your SoberOnly account.'}</p>
+            <p class="muted" style="margin-top:4px">${isNewPass ? 'Choose a strong password with at least 8 characters.' : isReset ? 'We will email you a secure password reset link.' : isJoin ? 'Create a free SoberOnly account. Adults 18+ only.' : 'Sign in with your SoberOnly account.'}</p>
           </div>
-          ${isNewPass ? '' : `<label class="field">Email<input class="input input-paper" id="auth-email" type="email" required placeholder="you@example.com" /></label>`}
-          ${isReset ? '' : `<label class="field">${isNewPass ? 'New password' : 'Password'}<input class="input input-paper" id="auth-password" type="password" required minlength="8" placeholder="${isNewPass ? 'At least 8 characters' : 'Your password'}" /></label>`}
-          ${isJoin ? `<label class="check-row"><input type="checkbox" required /> <span>I am 18 or older and agree to the Community guidelines and Privacy notice.</span></label>` : ''}
-          <button type="submit" class="btn btn-sun btn-block">${isNewPass ? 'Update password' : isReset ? 'Send reset email' : isJoin ? 'Create account' : 'Sign in'}</button>
+          <div id="auth-error" class="form-alert form-alert-error" role="alert" ${state.authError ? '' : 'hidden'}>${escapeHtml(state.authError)}</div>
+          <div id="auth-status" class="form-alert form-alert-ok" role="status" ${state.authSuccess ? '' : 'hidden'}>${escapeHtml(state.authSuccess)}</div>
+          ${isNewPass ? '' : `<label class="field">Email<input class="input input-paper" id="auth-email" type="email" autocomplete="email" required placeholder="you@example.com" /></label>`}
+          ${isReset ? '' : `<label class="field">${isNewPass ? 'New password' : 'Password'}<input class="input input-paper" id="auth-password" type="password" autocomplete="${isJoin || isNewPass ? 'new-password' : 'current-password'}" required minlength="8" placeholder="${isNewPass ? 'At least 8 characters' : 'Your password'}" /></label>`}
+          ${isJoin ? `
+            <label class="check-row"><input type="checkbox" id="auth-consent" required /> <span>I am 18 or older and agree to the <button type="button" class="link-inline" data-auth-policy="guidelines">Community guidelines (${RULES_VERSION})</button> and <button type="button" class="link-inline" data-auth-policy="privacy">Privacy notice</button>.</span></label>
+            <div id="auth-policy-box" class="auth-policy-box" hidden></div>
+          ` : ''}
+          <button type="submit" id="auth-submit-btn" class="btn btn-sun btn-block">${isNewPass ? 'Update password' : isReset ? 'Send reset email' : isJoin ? 'Create account' : 'Sign in'}</button>
           ${!isJoin && !isReset && !isNewPass ? `<button type="button" class="muted" style="text-align:center;text-decoration:underline" data-auth-tab="reset">Forgot password?</button>` : ''}
         </form>
       </div>
@@ -455,6 +460,7 @@ export function renderModal() {
             <p>Discovery starts off. Your Home Group, saved calendar, and sobriety date remain private unless you explicitly choose to share your sobriety date. You can export your data or request account deletion inside Profile &amp; Privacy anytime.</p>
             <p>Optional city suggestions run only on your device when you click Suggest my city. No coordinates are stored or sent to any server.</p>
           ` : `
+            <p class="muted">Effective ${RULES_VERSION}</p>
             <p><strong>1. Strictly alcohol free.</strong> Every event, hangout, and submission must be free of alcohol, bars, breweries, and BYOB.</p>
             <p><strong>2. Respect recovery and anonymity.</strong> Never share someone else's attendance, sober date, or story without permission.</p>
             <p><strong>3. Be welcoming and safe.</strong> Adults 18+ only. Use Report and Block if anyone crosses a boundary. Reports are reviewed manually and are not monitored for emergencies.</p>
@@ -544,6 +550,45 @@ export function renderModal() {
             <button type="submit" class="btn btn-sky" style="flex:1">Start travel mode</button>
             ${current ? `<button type="button" class="btn btn-outline" data-end-travel>End travel mode</button>` : ''}
           </div>
+        </form>
+      </div>
+    </div>`;
+  }
+
+  if (state.modal === 'ics') {
+    const draft = state.icsDraft || {};
+    const missingDateOrTime = !draft.date || !draft.time;
+    const discreet = Boolean(draft.discreet);
+    const previewSummary = discreet ? 'Personal plan' : (draft.title || 'Personal plan');
+    const tzLabel = draft.timeZone || getCity().timeZone;
+    return `<div class="modal-backdrop" data-backdrop>
+      <div class="modal-card" role="dialog" aria-modal="true">
+        <div class="modal-head">
+          <div>
+            <h2 class="tight" style="font-size:20px;font-weight:800">Add calendar reminder</h2>
+            <p class="muted">Creates a one-time .ics file on your device in ${escapeHtml(tzLabel)}.</p>
+          </div>
+          ${closeBtn}
+        </div>
+        <form class="modal-body" id="ics-form">
+          ${missingDateOrTime ? `<div class="form-alert form-alert-error" role="alert">Choose the occurrence date and time before downloading.</div>` : ''}
+          <div class="grid-2">
+            <label class="field">Date
+              <input class="input input-paper" id="ics-date" type="date" required value="${escapeHtml(draft.date || '')}" />
+            </label>
+            <label class="field">Start time
+              <input class="input input-paper" id="ics-time" type="time" required value="${escapeHtml(draft.time || '')}" />
+            </label>
+          </div>
+          <label class="check-row">
+            <input type="checkbox" id="ics-discreet" ${discreet ? 'checked' : ''} />
+            <span>Discreet reminder (saves as Personal plan without event title or venue)</span>
+          </label>
+          <div class="meta-row" style="padding:10px 12px;border-radius:12px;background:var(--paper);border:1px solid var(--line)">
+            <span class="muted">Summary on calendar</span>
+            <strong id="ics-summary-preview" style="font-size:12px">${escapeHtml(previewSummary)}</strong>
+          </div>
+          <button type="submit" class="btn btn-ink btn-block">Download reminder .ics</button>
         </form>
       </div>
     </div>`;

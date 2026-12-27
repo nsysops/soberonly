@@ -2,6 +2,37 @@ import { SOCIAL_LINKS } from './config.js';
 import { isStrictlySoberEvent } from './guardrails-client.js';
 import { REAL_OMAHA_FALLBACK_EVENTS } from './data/seed.js';
 import { resolveCityContext, marketSlugForPlace } from './markets.js';
+import {
+  DAY_NAMES,
+  localNowParts,
+  shiftIsoDate,
+  dayIndexFromIso,
+  formatTime12,
+  formatShortDate,
+  classifyEvent,
+  resolveNextMeetingDate,
+  eventOverlapsDate,
+  buildFilteredSchedule,
+  buildHeroHighlights,
+  buildHomePreview,
+  buildIcsContent
+} from './schedule.js';
+
+export {
+  DAY_NAMES,
+  localNowParts,
+  shiftIsoDate,
+  dayIndexFromIso,
+  formatTime12,
+  formatShortDate,
+  classifyEvent,
+  resolveNextMeetingDate,
+  eventOverlapsDate,
+  buildFilteredSchedule,
+  buildHeroHighlights,
+  buildHomePreview,
+  buildIcsContent
+};
 
 // Exact original SoberOnly sun-with-a-path SVG geometry from soberonly.com/mark.svg
 export function logoSvg(size = 28, sun = '#FF5A2C', path = '#121318') {
@@ -49,65 +80,6 @@ export function saveLocal(key, value) {
   }
 }
 
-export const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-
-export function localNowParts(timeZone) {
-  const fmt = new Intl.DateTimeFormat('en-US', {
-    timeZone: timeZone || 'America/Chicago',
-    weekday: 'long',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true,
-    hourCycle: 'h12'
-  });
-  const parts = Object.fromEntries(fmt.formatToParts(new Date()).map(p => [p.type, p.value]));
-  const isoDate = `${parts.year}-${parts.month}-${parts.day}`;
-  const dayIdx = DAY_NAMES.indexOf(parts.weekday);
-  const fmt24 = new Intl.DateTimeFormat('sv-SE', {
-    timeZone: timeZone || 'America/Chicago',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23'
-  });
-  const hhmm = fmt24.format(new Date());
-  return {
-    weekday: parts.weekday,
-    dayIdx: dayIdx >= 0 ? dayIdx : 0,
-    isoDate,
-    hhmm,
-    label: `${parts.hour}:${parts.minute} ${parts.dayPeriod}`
-  };
-}
-
-export function shiftIsoDate(iso, offsetDays) {
-  const ms = Date.parse(`${iso}T12:00:00Z`) + offsetDays * 86400000;
-  return new Date(ms).toISOString().slice(0, 10);
-}
-
-export function dayIndexFromIso(iso) {
-  const d = new Date(`${iso}T12:00:00Z`);
-  return Number.isNaN(d.getTime()) ? 0 : d.getUTCDay();
-}
-
-export function formatTime12(hhmm) {
-  if (!hhmm || !hhmm.includes(':')) return hhmm || '';
-  const [hStr, mStr] = hhmm.split(':');
-  const h = Number(hStr);
-  const ampm = h < 12 ? 'AM' : 'PM';
-  const h12 = h % 12 || 12;
-  return `${h12}:${mStr} ${ampm}`;
-}
-
-export function formatShortDate(iso) {
-  if (!iso) return '';
-  const d = new Date(`${iso}T12:00:00Z`);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
-}
-
 let toastTimer;
 export function showToast(msg) {
   const el = document.getElementById('so-toast');
@@ -119,23 +91,13 @@ export function showToast(msg) {
   toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
 }
 
-// Discreet one-time calendar file (no recovery or brand identifiers).
-export function downloadIcs(title, venue, isoDate, timeStr) {
-  const datePart = (isoDate || '2026-12-31').replace(/-/g, '');
-  const timePart = (timeStr || '19:00').replace(':', '').slice(0, 4) + '00';
-  const start = `${datePart}T${timePart}`;
-  const ics = [
-    'BEGIN:VCALENDAR',
-    'VERSION:2.0',
-    'PRODID:-//Personal Calendar//EN',
-    'BEGIN:VEVENT',
-    `SUMMARY:${title}`,
-    `LOCATION:${venue}`,
-    `DTSTART:${start}`,
-    'DESCRIPTION:One-time reminder saved on your device. This file does not update automatically. Confirm details with the organizer.',
-    'END:VEVENT',
-    'END:VCALENDAR'
-  ].join('\r\n');
+// One-time calendar file with RFC 5545 timezone block, stable UID, DTSTAMP, and discreet option.
+export function downloadIcs(opts = {}) {
+  const ics = buildIcsContent(opts);
+  if (!ics) {
+    showToast('Please choose a valid date and time first.');
+    return false;
+  }
   const url = URL.createObjectURL(new Blob([ics], { type: 'text/calendar;charset=utf-8' }));
   const a = document.createElement('a');
   a.href = url;
@@ -144,11 +106,12 @@ export function downloadIcs(title, venue, isoDate, timeStr) {
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
-  showToast('Downloaded one-time reminder file.');
+  showToast(opts.discreet ? 'Downloaded discreet reminder file.' : 'Downloaded one-time reminder file.');
+  return true;
 }
 
 export function catPillClass(cat) {
-  if (cat === 'AA' || cat === 'NA' || cat === 'meeting') return 'pill-sky';
+  if (cat === 'AA' || cat === 'NA' || cat === 'meeting' || cat === 'recovery') return 'pill-sky';
   if (cat === 'activity') return 'pill-mint';
   if (cat === 'faith') return 'pill-amber';
   return 'pill-sun';
@@ -190,10 +153,10 @@ export const state = {
   // Privacy defaults strictly OFF until explicitly opted in by signed-in user
   faithEnabled: false,
   faithData: null,
-  period: 'today', // 'today' | 'tonight' | 'tomorrow' | 'weekend' | 'date' | 'week'
+  period: 'today', // 'today' | 'tonight' | 'tomorrow' | 'weekend' | 'date' | 'week' | 'upcoming'
   selectedDate: '',
   formatFilter: '', // '' | 'open' | 'wheelchair' | 'online' | 'spanish'
-  category: 'all', // 'all' | 'social' | 'activity' | 'AA' | 'NA' | 'faith'
+  category: 'all', // 'all' | 'social' | 'recovery' | 'activity' | 'AA' | 'NA'
   search: '',
   limit: 12,
   discovery: false,
@@ -228,8 +191,11 @@ export const state = {
   founderDashboard: null,
   lastGrantedCode: null,
   founderLoaded: false,
-  modal: null, // 'city' | 'lfc' | 'fb' | 'auth' | 'legal' | 'available' | 'propose' | 'outing' | 'discussion' | 'plan' | 'travel'
+  modal: null, // 'city' | 'lfc' | 'fb' | 'auth' | 'legal' | 'available' | 'propose' | 'outing' | 'discussion' | 'plan' | 'travel' | 'ics'
   authTab: 'login', // 'login' | 'join' | 'reset' | 'newpass'
+  authError: '',
+  authSuccess: '',
+  icsDraft: null,
   fbType: 'Feedback',
   legalTab: 'privacy', // 'privacy' | 'guidelines' | 'story'
   session: null,
@@ -331,136 +297,43 @@ export function allEvents() {
   return combined;
 }
 
-function matchesFormat(formats, filter) {
-  if (!filter) return true;
-  const text = (formats || []).join(' ').toLowerCase();
-  if (filter === 'open') return text.includes('open') || text.includes('newcomer') || text.includes('beginner');
-  if (filter === 'wheelchair') return text.includes('wheelchair') || text.includes('accessible');
-  if (filter === 'online') return text.includes('online') || text.includes('virtual') || text.includes('zoom');
-  if (filter === 'spanish') return text.includes('spanish') || text.includes('espanol');
-  return true;
-}
-
 export function filteredSchedule() {
   const ctx = getCityContext();
   if (ctx.status !== 'live') return [];
-
   const city = getCity();
-  const now = localNowParts(city.timeZone);
-  const q = state.search.trim().toLowerCase();
-  const items = [];
-  const targetDate = state.period === 'date' && state.selectedDate ? state.selectedDate : now.isoDate;
-  const tomorrowIso = shiftIsoDate(now.isoDate, 1);
-
-  for (const ev of allEvents()) {
-    const cat = ev.kind === 'Activity' ? 'activity' : 'social';
-    if (state.category === 'AA' || state.category === 'NA') continue;
-    if (state.category !== 'all' && state.category !== cat) continue;
-    if (state.formatFilter) continue;
-    if (state.period === 'date' && state.selectedDate && ev.date) {
-      const endDate = ev.endDate || ev.date;
-      if (!(ev.date <= state.selectedDate && endDate >= state.selectedDate)) continue;
-    }
-    if (q && !`${ev.title} ${ev.place} ${ev.city} ${ev.note} ${ev.social}`.toLowerCase().includes(q)) continue;
-    items.push({
-      id: ev.id,
-      type: 'event',
-      cat,
-      tag: ev.social || ev.kind,
-      title: ev.title,
-      when: ev.date ? `${formatShortDate(ev.date)}${ev.time ? `, ${formatTime12(ev.time)}` : ''}` : 'Upcoming',
-      place: ev.place,
-      address: ev.address,
-      city: ev.city || city.short,
-      date: ev.date,
-      time: ev.time,
-      note: ev.note,
-      source: ev.source,
-      checked: ev.checked,
-      url: ev.url,
-      img: ev.img || ''
-    });
-  }
-
-  if (state.category === 'all' || state.category === 'AA' || state.category === 'NA') {
-    const todayIdx = now.dayIdx;
-    const tomorrowIdx = (todayIdx + 1) % 7;
-    const dateIdx = dayIndexFromIso(targetDate);
-    for (const m of state.meetings) {
-      if (state.category === 'AA' && m.kind !== 'AA') continue;
-      if (state.category === 'NA' && m.kind !== 'NA') continue;
-      if (city.short.toLowerCase() === 'council bluffs' && m.city !== 'Council Bluffs') continue;
-      if (!matchesFormat(m.formats, state.formatFilter)) continue;
-
-      let displayDate = now.isoDate;
-      if (state.period === 'today') {
-        if (m.day !== todayIdx) continue;
-      } else if (state.period === 'tonight') {
-        if (m.day !== todayIdx) continue;
-        if (m.time < (now.hhmm > '17:00' ? now.hhmm : '17:00')) continue;
-      } else if (state.period === 'tomorrow') {
-        if (m.day !== tomorrowIdx) continue;
-        displayDate = tomorrowIso;
-      } else if (state.period === 'weekend') {
-        if (m.day !== 0 && m.day !== 5 && m.day !== 6) continue;
-        if (m.day === 5 && m.time < '17:00') continue;
-      } else if (state.period === 'date' && state.selectedDate) {
-        if (m.day !== dateIdx) continue;
-        displayDate = state.selectedDate;
-      }
-
-      if (q && !`${m.title} ${m.place} ${m.address} ${m.city} ${(m.formats || []).join(' ')} ${m.kind}`.toLowerCase().includes(q)) continue;
-      items.push({
-        id: m.id,
-        type: 'meeting',
-        cat: m.kind,
-        tag: `${m.kind}${m.formats?.[0] ? ` · ${m.formats[0]}` : ''}`,
-        title: m.title,
-        when: `${m.dayName}, ${formatTime12(m.time)}`,
-        place: m.place,
-        address: m.address,
-        city: m.city,
-        date: displayDate,
-        time: m.time,
-        formats: m.formats || [],
-        source: m.source,
-        url: m.url
-      });
-    }
-  }
-
-  return items;
+  return buildFilteredSchedule({
+    events: allEvents(),
+    meetings: state.meetings,
+    cityShort: city.short,
+    timeZone: city.timeZone,
+    period: state.period,
+    selectedDate: state.selectedDate,
+    category: state.category,
+    formatFilter: state.formatFilter,
+    search: state.search
+  });
 }
 
 export function getHeroHighlights() {
   const ctx = getCityContext();
+  if (ctx.status !== 'live') return { mode: 'today', items: [] };
+  const city = getCity();
+  return buildHeroHighlights({
+    events: allEvents(),
+    meetings: state.meetings,
+    cityShort: city.short,
+    timeZone: city.timeZone
+  });
+}
+
+export function getHomePreview() {
+  const ctx = getCityContext();
   if (ctx.status !== 'live') return [];
-  const evs = allEvents().map(ev => ({
-    id: ev.id,
-    type: 'event',
-    cat: ev.kind === 'Activity' ? 'activity' : 'social',
-    tag: ev.social || ev.kind,
-    title: ev.title,
-    when: ev.date ? `${formatShortDate(ev.date)}${ev.time ? `, ${formatTime12(ev.time)}` : ''}` : 'Upcoming',
-    place: ev.place
-  }));
-  const picks = evs.slice(0, 3);
-  if (picks.length < 3) {
-    const now = localNowParts(ctx.area.zone);
-    const upcoming = state.meetings
-      .filter(m => m.day === now.dayIdx && m.time >= now.hhmm)
-      .slice(0, 3 - picks.length);
-    for (const m of upcoming) {
-      picks.push({
-        id: m.id,
-        type: 'meeting',
-        cat: m.kind,
-        tag: `${m.kind}${m.formats?.[0] ? ` · ${m.formats[0]}` : ''}`,
-        title: m.title,
-        when: `${m.dayName}, ${formatTime12(m.time)}`,
-        place: m.place
-      });
-    }
-  }
-  return picks.slice(0, 3);
+  const city = getCity();
+  return buildHomePreview({
+    events: allEvents(),
+    meetings: state.meetings,
+    cityShort: city.short,
+    timeZone: city.timeZone
+  });
 }

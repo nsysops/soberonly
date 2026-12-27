@@ -869,3 +869,51 @@ h1, h2, h3, h4, p { margin: 0; }
 .steps-list li { display: flex; gap: 12px; align-items: flex-start; }
 .step-num { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 800; flex-shrink: 0; }
 .sticky-aside { position: sticky; top: calc(82px + env(safe-area-inset-top)); }
+
+/* Inline auth feedback and policy drawer */
+.form-alert {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  line-height: 1.45;
+  font-weight: 600;
+  border: 1px solid transparent;
+}
+.form-alert-error {
+  background: var(--sun-soft);
+  color: var(--sun-dark);
+  border-color: #F6C3B3;
+}
+.form-alert-ok {
+  background: var(--mint-soft);
+  color: var(--mint);
+  border-color: #9FD3BC;
+}
+.link-inline {
+  color: var(--sky);
+  text-decoration: underline;
+  font-weight: 700;
+  font-size: 12px;
+  display: inline;
+  padding: 0;
+}
+.auth-policy-box {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-2);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.auth-policy-box[hidden] { display: none; }
+.auth-policy-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+

@@ -2,7 +2,48 @@ import { state, isFounder, saveLocal } from './state.js';
 import { placeFor } from './markets.js';
 
 const VALID_VIEWS = new Set(['home', 'explore', 'social', 'cities', 'app']);
-const VALID_PERIODS = new Set(['today', 'tonight', 'tomorrow', 'weekend', 'week']);
+const VALID_PERIODS = new Set(['today', 'tonight', 'tomorrow', 'weekend', 'week', 'upcoming']);
+const VALID_APP_SUBS = new Set(['people', 'calendar', 'contribute', 'profile', 'founder']);
+const VALID_CAL_SUBS = new Set(['list', 'week']);
+const VALID_SOCIAL_SUBS = new Set(['company', 'crews', 'milestones']);
+const NAV_TAB_KEY = 'so_nav_tab';
+
+export function saveNavTab() {
+  try {
+    const payload = {
+      appSub: state.appSub === 'founder' ? 'people' : state.appSub,
+      calendarSub: state.calendarSub,
+      socialSub: state.socialSub
+    };
+    sessionStorage.setItem(NAV_TAB_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore storage restrictions
+  }
+}
+
+export function loadNavTab() {
+  try {
+    const raw = sessionStorage.getItem(NAV_TAB_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    return {
+      appSub: VALID_APP_SUBS.has(parsed.appSub) ? parsed.appSub : null,
+      calendarSub: VALID_CAL_SUBS.has(parsed.calendarSub) ? parsed.calendarSub : null,
+      socialSub: VALID_SOCIAL_SUBS.has(parsed.socialSub) ? parsed.socialSub : null
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function clearNavTab() {
+  try {
+    sessionStorage.removeItem(NAV_TAB_KEY);
+  } catch {
+    // Ignore storage restrictions
+  }
+}
 
 export function updateRobotsMeta() {
   const el = document.querySelector('meta[name="robots"]');
@@ -38,6 +79,7 @@ export function readRouteFromUrl() {
 
     const viewParam = params.get('view');
     const modalParam = params.get('modal');
+    const savedTab = loadNavTab();
 
     if (viewParam === 'privacy' || viewParam === 'guidelines' || viewParam === 'story') {
       state.modal = 'legal';
@@ -48,6 +90,13 @@ export function readRouteFromUrl() {
     } else if (viewParam && VALID_PERIODS.has(viewParam)) {
       state.view = 'explore';
       state.period = viewParam;
+    } else if (viewParam === 'app') {
+      state.view = 'app';
+      if (savedTab?.appSub) state.appSub = savedTab.appSub;
+      if (savedTab?.calendarSub) state.calendarSub = savedTab.calendarSub;
+    } else if (viewParam === 'social') {
+      state.view = 'social';
+      if (savedTab?.socialSub) state.socialSub = savedTab.socialSub;
     } else if (viewParam && VALID_VIEWS.has(viewParam)) {
       state.view = viewParam;
     }
@@ -94,12 +143,14 @@ export function syncUrlFromState(replace = false) {
     }
     if (state.view === 'explore') {
       next.set('view', VALID_PERIODS.has(state.period) && state.period !== 'today' ? state.period : 'explore');
-    } else if (state.view === 'social' || state.view === 'cities') {
+    } else if (state.view === 'social' || state.view === 'cities' || state.view === 'app') {
       next.set('view', state.view);
     }
     if (state.modal === 'legal') {
       next.set('modal', state.legalTab);
     }
+
+    saveNavTab();
 
     const qs = next.toString();
     const target = `${url.pathname}${qs ? `?${qs}` : ''}${url.hash}`;

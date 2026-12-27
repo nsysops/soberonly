@@ -1,4 +1,5 @@
 import './styles/main.css';
+import { RULES_VERSION } from './config.js';
 import { isStrictlySoberEvent } from './guardrails-client.js';
 import {
   supabase,
@@ -69,9 +70,12 @@ import {
   getCity,
   allEvents,
   filteredSchedule,
+  getHomePreview,
+  resolveNextMeetingDate,
+  localNowParts,
   showToast
 } from './state.js';
-import { readRouteFromUrl, syncUrlFromState } from './router.js';
+import { readRouteFromUrl, syncUrlFromState, saveNavTab, clearNavTab } from './router.js';
 import { renderBanner, renderHome } from './views/home.js';
 import { renderExplore } from './views/explore.js';
 import { renderSocial } from './views/social.js';
@@ -92,6 +96,7 @@ function scrollToTopInstant() {
 }
 
 function resetMemberState() {
+  clearNavTab();
   state.membership = null;
   state.profile = null;
   state.safetyStatus = null;
@@ -443,6 +448,84 @@ function downloadJsonFile(filename, payload) {
   URL.revokeObjectURL(url);
 }
 
+function showAuthInline(type, msg) {
+  const errEl = document.getElementById('auth-error');
+  const okEl = document.getElementById('auth-status');
+  if (type === 'error') {
+    state.authError = msg || '';
+    state.authSuccess = '';
+  } else {
+    state.authSuccess = msg || '';
+    state.authError = '';
+  }
+  if (errEl) {
+    errEl.textContent = state.authError;
+    errEl.hidden = !state.authError;
+  }
+  if (okEl) {
+    okEl.textContent = state.authSuccess;
+    okEl.hidden = !state.authSuccess;
+  }
+}
+
+function openIcsModal(item, overrideDate = '', overrideTime = '') {
+  if (!item) return;
+  const city = getCity();
+  const isIso = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+  let resolvedDate = isIso(overrideDate) ? overrideDate : (isIso(item.date) ? item.date : '');
+  if (!resolvedDate && typeof item.day === 'number') {
+    resolvedDate = resolveNextMeetingDate(item, localNowParts(city.timeZone));
+  }
+  const resolvedTime = overrideTime || item.time || '';
+  const isRecovery = Boolean(
+    item.isRecovery
+    || item.type === 'meeting'
+    || item.kind === 'AA'
+    || item.kind === 'NA'
+    || item.kind === 'Recovery'
+    || item.cat === 'AA'
+    || item.cat === 'NA'
+    || item.cat === 'recovery'
+  );
+  state.icsDraft = {
+    id: item.id || '',
+    title: item.title || '',
+    venue: [item.place, item.address, item.city].filter(Boolean).join(', '),
+    date: resolvedDate,
+    time: resolvedTime,
+    endDate: isIso(item.endDate) ? item.endDate : '',
+    endTime: item.end || '',
+    timeZone: city.timeZone || 'America/Chicago',
+    discreet: isRecovery
+  };
+  state.modal = 'ics';
+  render();
+}
+
+function renderAuthPolicyBox(kind) {
+  const box = document.getElementById('auth-policy-box');
+  if (!box) return;
+  if (!kind || (box.dataset.policy === kind && !box.hidden)) {
+    box.hidden = true;
+    box.dataset.policy = '';
+    return;
+  }
+  box.dataset.policy = kind;
+  if (kind === 'guidelines') {
+    box.innerHTML = `<div class="auth-policy-head"><strong>Community guidelines (${RULES_VERSION})</strong><button type="button" class="link-inline" id="auth-policy-close">Close</button></div>
+      <p>1. Strictly alcohol free. Every event, hangout, and submission must be free of alcohol, bars, breweries, and BYOB.</p>
+      <p>2. Respect recovery and anonymity. Never share someone else's attendance, sober date, or story without permission.</p>
+      <p>3. Adults 18+ only. Use Report and Block if anyone crosses a boundary. Reports are reviewed manually and are not monitored for emergencies.</p>`;
+  } else {
+    box.innerHTML = `<div class="auth-policy-head"><strong>Privacy notice</strong><button type="button" class="link-inline" id="auth-policy-close">Close</button></div>
+      <p>SoberOnly uses encrypted cloud storage for accounts, profiles, calendars, crews, and moderation, and secure transactional email for account alerts and resets.</p>
+      <p>Discovery starts off. Your Home Group, saved calendar, and sobriety date remain private unless you explicitly choose to share them. You can export your data or request account deletion anytime in Profile &amp; Privacy.</p>`;
+  }
+  box.hidden = false;
+  const closeBtn = document.getElementById('auth-policy-close');
+  if (closeBtn) closeBtn.addEventListener('click', () => { box.hidden = true; box.dataset.policy = ''; });
+}
+
 function bindEvents() {
   const on = (selector, evt, fn) => {
     document.querySelectorAll(selector).forEach(el => el.addEventListener(evt, fn));
@@ -453,6 +536,12 @@ function bindEvents() {
     const view = e.currentTarget.dataset.view;
     const sub = e.currentTarget.dataset.sub || null;
     const scrollTarget = e.currentTarget.dataset.scroll || null;
+    const periodNav = e.currentTarget.dataset.periodNav || null;
+    if (periodNav) {
+      state.period = periodNav;
+      state.selectedDate = '';
+      state.limit = 12;
+    }
     setView(view, sub, scrollTarget);
   });
   on('[data-go-download]', 'click', () => setView('home', null, 'download'));
@@ -467,7 +556,14 @@ function bindEvents() {
   on('[data-toggle-drawer]', 'click', () => { state.drawerOpen = !state.drawerOpen; render(); });
   on('[data-close-drawer]', 'click', () => { state.drawerOpen = false; render(); });
   on('[data-close-drawer-backdrop]', 'click', e => { if (e.target === e.currentTarget) { state.drawerOpen = false; render(); } });
-  on('[data-drawer-auth]', 'click', e => { state.drawerOpen = false; state.authTab = e.currentTarget.dataset.drawerAuth; state.modal = 'auth'; render(); });
+  on('[data-drawer-auth]', 'click', e => {
+    state.drawerOpen = false;
+    state.authError = '';
+    state.authSuccess = '';
+    state.authTab = e.currentTarget.dataset.drawerAuth;
+    state.modal = 'auth';
+    render();
+  });
   on('[data-drawer-fb]', 'click', e => { state.drawerOpen = false; state.fbType = e.currentTarget.dataset.drawerFb; state.modal = 'fb'; render(); });
   on('[data-drawer-legal]', 'click', e => {
     state.drawerOpen = false;
@@ -488,8 +584,24 @@ function bindEvents() {
     }
     render();
   });
-  on('[data-auth-open]', 'click', e => { state.authTab = e.currentTarget.dataset.authOpen; state.modal = 'auth'; render(); });
-  on('[data-auth-tab]', 'click', e => { state.authTab = e.currentTarget.dataset.authTab; render(); });
+  on('[data-auth-open]', 'click', e => {
+    state.authError = '';
+    state.authSuccess = '';
+    state.authTab = e.currentTarget.dataset.authOpen;
+    state.modal = 'auth';
+    render();
+  });
+  on('[data-auth-tab]', 'click', e => {
+    state.authError = '';
+    state.authSuccess = '';
+    state.authTab = e.currentTarget.dataset.authTab;
+    render();
+  });
+  on('[data-auth-policy]', 'click', e => {
+    e.preventDefault();
+    e.stopPropagation();
+    renderAuthPolicyBox(e.currentTarget.dataset.authPolicy);
+  });
   on('[data-fb-open]', 'click', e => { state.fbType = e.currentTarget.dataset.fbOpen; state.modal = 'fb'; render(); });
   on('[data-fb-type]', 'click', e => { state.fbType = e.currentTarget.dataset.fbType; render(); });
   on('[data-legal-open]', 'click', e => {
@@ -503,8 +615,22 @@ function bindEvents() {
     syncUrlFromState(true);
     render();
   });
-  on('[data-close-modal]', 'click', () => { state.modal = null; syncUrlFromState(true); render(); });
-  on('[data-backdrop]', 'click', e => { if (e.target === e.currentTarget) { state.modal = null; syncUrlFromState(true); render(); } });
+  on('[data-close-modal]', 'click', () => {
+    state.modal = null;
+    state.authError = '';
+    state.authSuccess = '';
+    syncUrlFromState(true);
+    render();
+  });
+  on('[data-backdrop]', 'click', e => {
+    if (e.target === e.currentTarget) {
+      state.modal = null;
+      state.authError = '';
+      state.authSuccess = '';
+      syncUrlFromState(true);
+      render();
+    }
+  });
   on('[data-toast]', 'click', e => showToast(e.currentTarget.dataset.toast));
 
   // City picker (page & modal) + on-device autocomplete
@@ -593,10 +719,14 @@ function bindEvents() {
     } else {
       state.savedIds.add(id);
       if (state.user) {
-        const entry = filteredSchedule().find(x => x.id === id)
+        const rawEntry = filteredSchedule().find(x => x.id === id)
+          || getHomePreview().find(x => x.id === id)
           || allEvents().find(x => x.id === id)
           || state.meetings.find(x => x.id === id);
-        if (entry) {
+        if (rawEntry) {
+          const entry = !rawEntry.date && typeof rawEntry.day === 'number'
+            ? { ...rawEntry, date: resolveNextMeetingDate(rawEntry, localNowParts(getCity().timeZone)) }
+            : rawEntry;
           const { data } = await saveCalendarEntry(state.user.id, entry);
           if (data?.entry_id) state.savedMap.set(id, data.entry_id);
         }
@@ -608,14 +738,52 @@ function bindEvents() {
   });
 
   on('[data-ics-item]', 'click', e => {
-    const item = filteredSchedule().find(x => x.id === e.currentTarget.dataset.icsItem)
-      || allEvents().find(x => x.id === e.currentTarget.dataset.icsItem);
-    if (item) downloadIcs(item.title, [item.place, item.address, item.city].filter(Boolean).join(', '), item.date, item.time);
+    const id = e.currentTarget.dataset.icsItem;
+    const d = e.currentTarget.dataset.icsDate || '';
+    const t = e.currentTarget.dataset.icsTime || '';
+    const item = filteredSchedule().find(x => x.id === id)
+      || getHomePreview().find(x => x.id === id)
+      || allEvents().find(x => x.id === id)
+      || state.meetings.find(x => x.id === id);
+    if (item) openIcsModal(item, d, t);
   });
   on('[data-ics-saved]', 'click', e => {
     const id = e.currentTarget.dataset.icsSaved;
-    const ev = allEvents().find(x => x.id === id) || state.meetings.find(x => x.id === id);
-    if (ev) downloadIcs(ev.title, [ev.place, ev.address, ev.city].filter(Boolean).join(', '), ev.date, ev.time);
+    const d = e.currentTarget.dataset.icsDate || '';
+    const t = e.currentTarget.dataset.icsTime || '';
+    const item = allEvents().find(x => x.id === id) || state.meetings.find(x => x.id === id);
+    if (item) openIcsModal(item, d, t);
+  });
+  const icsDiscreet = document.getElementById('ics-discreet');
+  if (icsDiscreet) icsDiscreet.addEventListener('change', e => {
+    const preview = document.getElementById('ics-summary-preview');
+    const draft = state.icsDraft || {};
+    if (state.icsDraft) state.icsDraft.discreet = Boolean(e.target.checked);
+    if (preview) preview.textContent = e.target.checked ? 'Personal plan' : (draft.title || 'Personal plan');
+  });
+  const icsForm = document.getElementById('ics-form');
+  if (icsForm) icsForm.addEventListener('submit', e => {
+    e.preventDefault();
+    const draft = state.icsDraft || {};
+    const isoDate = document.getElementById('ics-date')?.value || '';
+    const timeStr = document.getElementById('ics-time')?.value || '';
+    const discreet = Boolean(document.getElementById('ics-discreet')?.checked);
+    const ok = downloadIcs({
+      id: draft.id,
+      title: draft.title,
+      venue: draft.venue,
+      isoDate,
+      timeStr,
+      endDate: draft.endDate,
+      endTime: draft.endTime,
+      timeZone: draft.timeZone || getCity().timeZone,
+      discreet
+    });
+    if (ok) {
+      state.modal = null;
+      state.icsDraft = null;
+      render();
+    }
   });
 
   // Looking for company drafts (local until live server table is connected)
@@ -931,43 +1099,116 @@ function bindEvents() {
   const authForm = document.getElementById('auth-form');
   if (authForm) authForm.addEventListener('submit', async e => {
     e.preventDefault();
+    const submitBtn = document.getElementById('auth-submit-btn');
+    if (submitBtn?.disabled) return;
+
+    const setBusy = busy => {
+      if (submitBtn) submitBtn.disabled = busy;
+    };
+
     if (state.authTab === 'newpass') {
-      const password = document.getElementById('auth-password').value;
-      const { error } = await supabase.auth.updateUser({ password });
-      if (error) return showToast(error.message);
-      state.modal = null;
-      state.authTab = 'login';
-      render();
-      return showToast('Password updated.');
+      const password = document.getElementById('auth-password')?.value || '';
+      if (password.length < 8) return showAuthInline('error', 'Choose a password with at least 8 characters.');
+      setBusy(true);
+      try {
+        const { error } = await supabase.auth.updateUser({ password });
+        if (error) return showAuthInline('error', error.message || 'Could not update password.');
+        state.modal = null;
+        state.authTab = 'login';
+        state.authError = '';
+        state.authSuccess = '';
+        render();
+        return showToast('Password updated.');
+      } finally {
+        setBusy(false);
+      }
     }
-    const email = document.getElementById('auth-email').value.trim();
+
+    const email = (document.getElementById('auth-email')?.value || '').trim();
+    if (!email) return showAuthInline('error', 'Enter a valid email address.');
+
     if (state.authTab === 'reset') {
-      const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin + window.location.pathname });
-      if (error) return showToast(error.message);
-      state.modal = null;
-      render();
-      return showToast('Password reset link sent.');
+      setBusy(true);
+      try {
+        const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin + window.location.pathname });
+        if (error) return showAuthInline('error', error.message || 'Could not send reset email.');
+        showAuthInline('ok', 'Password reset email sent. Check your inbox.');
+        return showToast('Password reset link sent.');
+      } finally {
+        setBusy(false);
+      }
     }
-    const password = document.getElementById('auth-password').value;
+
+    const password = document.getElementById('auth-password')?.value || '';
+    if (password.length < 8) return showAuthInline('error', 'Password must be at least 8 characters.');
+
     if (state.authTab === 'join') {
-      const { error } = await supabase.auth.signUp({ email, password });
-      if (error) return showToast(error.message);
-      state.modal = null;
-      render();
-      return showToast('Check your email to confirm your account.');
+      const consent = Boolean(document.getElementById('auth-consent')?.checked);
+      if (!consent) {
+        return showAuthInline('error', 'Confirm that you are 18 or older and agree to the Community guidelines and Privacy notice before creating an account.');
+      }
+      setBusy(true);
+      try {
+        const { data, error } = await supabase.auth.signUp({
+          email,
+          password,
+          options: {
+            emailRedirectTo: window.location.origin + window.location.pathname,
+            data: { adult: true, rules: RULES_VERSION }
+          }
+        });
+        if (error) {
+          const rawMsg = String(error.message || '');
+          if (/enrollment closed|database error saving new user/i.test(rawMsg)) {
+            return showAuthInline('error', 'Account signup could not be completed. Confirm the 18+ and Community guidelines box and try again, or contact soberonlyapp@gmail.com for help.');
+          }
+          return showAuthInline('error', rawMsg || 'Could not create your account right now.');
+        }
+        if (!data?.session && Array.isArray(data?.user?.identities) && data.user.identities.length === 0) {
+          return showAuthInline('error', 'An account with this email may already exist. Try signing in or resetting your password.');
+        }
+        if (data?.session?.user) {
+          state.session = data.session;
+          state.user = data.session.user;
+          state.modal = null;
+          state.authError = '';
+          state.authSuccess = '';
+          await hydrateMember();
+          state.view = 'app';
+          state.appSub = 'profile';
+          syncUrlFromState(false);
+          render();
+          await loadAuthenticatedViews(true);
+          return showToast('Account created. Set your display name below.');
+        }
+        const pwInput = document.getElementById('auth-password');
+        if (pwInput) pwInput.value = '';
+        showAuthInline('ok', 'Account created. Check your email to confirm your address, then sign in to set your display name.');
+        return showToast('Check your email to confirm your account.');
+      } finally {
+        setBusy(false);
+      }
     }
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) return showToast(error.message);
-    state.session = data.session;
-    state.user = data.user;
-    state.modal = null;
-    await hydrateMember();
-    state.view = 'app';
-    state.appSub = 'people';
-    syncUrlFromState(false);
-    render();
-    await loadAuthenticatedViews(true);
-    showToast('Signed in to SoberOnly.');
+
+    setBusy(true);
+    try {
+      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+      if (error) return showAuthInline('error', error.message || 'Could not sign in.');
+      state.session = data.session;
+      state.user = data.user;
+      state.modal = null;
+      state.authError = '';
+      state.authSuccess = '';
+      await hydrateMember();
+      state.view = 'app';
+      state.appSub = state.profile?.display_name ? 'people' : 'profile';
+      syncUrlFromState(false);
+      render();
+      await loadAuthenticatedViews(true);
+      showToast('Signed in to SoberOnly.');
+    } finally {
+      setBusy(false);
+    }
   });
 
   on('[data-signout]', 'click', async () => {
@@ -1205,6 +1446,7 @@ function bindEvents() {
   });
   on('[data-cal-sub]', 'click', e => {
     state.calendarSub = e.currentTarget.dataset.calSub;
+    saveNavTab();
     render();
   });
   on('[data-ack-alerts]', 'click', async e => {
@@ -1548,6 +1790,8 @@ async function init() {
     if (e.key === 'Escape' && (state.modal || state.drawerOpen)) {
       state.modal = null;
       state.drawerOpen = false;
+      state.authError = '';
+      state.authSuccess = '';
       syncUrlFromState(true);
       render();
     }

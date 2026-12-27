@@ -8,6 +8,9 @@ export const SUPABASE_KEY = 'sb_publishable_t5nloVONbrjtePMwqb60dA_CEzW6dYw';
 // so the client fetches live nationwide cities from Postgres without pre-migration 404s.
 export const V3_TABLES_ENABLED = false;
 
+// Matches beta_private.gate_auth() and beta_private.join_web() consent version.
+export const RULES_VERSION = '2026-12-26';
+
 // Flip live to true and paste store URLs when iOS and Android apps launch.
 // The smart banner and download section switch automatically by device.
 export const APP_STORES = {
