@@ -397,7 +397,7 @@ function renderHeader() {
           <button class="btn btn-soft btn-sm" data-mode="app">${escapeHtml(displayName || 'Account')}</button>
           <button class="btn btn-outline btn-sm" data-signout>Sign out</button>
         ` : `
-          <button class="btn btn-ghost" data-auth-open="login">Sign in</button>
+          <button class="btn btn-ghost nav-signin" data-auth-open="login">Sign in</button>
           <button class="btn btn-ink btn-sm" data-auth-open="join">Join free</button>
         `}
       </div>
@@ -442,7 +442,7 @@ function renderHome() {
           <div class="hero-photo-meta">
             <div>
               <p class="eyebrow eyebrow-gold">Tonight in ${escapeHtml(city.short)}</p>
-              <p class="tight" style="font-size:21px;font-weight:800;margin-top:2px">${escapeHtml(now.weekday)}, ${formatShortDate(now.isoDate)}</p>
+              <p class="tight" style="font-size:21px;font-weight:800;margin-top:2px">${formatShortDate(now.isoDate)}</p>
             </div>
             <span class="pill pill-glass">${escapeHtml(now.label)}</span>
           </div>
