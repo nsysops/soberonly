@@ -416,7 +416,7 @@ h1, h2, h3, h4, p { margin: 0; }
 .pill-glass { background: rgba(255, 255, 255, 0.16); color: #fff; }
 
 .chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.chips-scroll { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; max-width: 100%; min-width: 0; }
+.chips-scroll { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; max-width: 100%; min-width: 0; position: relative; scroll-padding-inline: 16px; -webkit-overflow-scrolling: touch; }
 .chips-scroll::-webkit-scrollbar { display: none; }
 .chip {
   padding: 7px 14px;

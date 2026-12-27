@@ -556,6 +556,26 @@ function mountShell() {
   `;
 }
 
+function syncActiveChipScroll() {
+  document.querySelectorAll('.chips-scroll').forEach(container => {
+    const active = container.querySelector('.chip.active, .chip.active-ink, .chip.active-sky, .chip[aria-pressed="true"]');
+    if (!active || active === container.firstElementChild) {
+      container.scrollLeft = 0;
+      return;
+    }
+    const maxScroll = Math.max(0, container.scrollWidth - container.clientWidth);
+    if (maxScroll <= 0) {
+      container.scrollLeft = 0;
+      return;
+    }
+    const cRect = container.getBoundingClientRect();
+    const aRect = active.getBoundingClientRect();
+    const relLeft = (aRect.left - cRect.left) + container.scrollLeft;
+    const centered = relLeft - (container.clientWidth - aRect.width) / 2;
+    container.scrollLeft = Math.max(0, Math.min(maxScroll, Math.round(centered)));
+  });
+}
+
 function render() {
   mountShell();
   const activeId = document.activeElement?.id;
@@ -578,6 +598,8 @@ function render() {
   document.getElementById('slot-overlay').innerHTML = `${renderDrawer()}${renderModal()}`;
 
   bindEvents();
+  syncActiveChipScroll();
+  requestAnimationFrame(syncActiveChipScroll);
 
   if (activeId && ['schedule-search', 'people-search-input', 'city-input-name', 'modal-city-name', 'home-group-input'].includes(activeId)) {
     const el = document.getElementById(activeId);
