@@ -11,7 +11,7 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
 });
 
 // Public live feed loaders. Existing tables work immediately.
-// New v3 tables gracefully fall back until 001_v3_nationwide_automation.sql is run.
+// New v3 tables gracefully activate once V3_TABLES_ENABLED is turned on.
 export async function fetchOfficialUpdates() {
   try {
     const { data, error } = await supabase
@@ -51,7 +51,7 @@ export async function fetchOfficialUpdates() {
         checked: it.checked || '',
         url: it.url || '',
         organizerReviewed: Boolean(row.organizer_reviewed),
-        liveSource: 'supabase'
+        liveSource: 'cloud'
       });
     }
     return { events, filteredCount, live: true };
@@ -93,15 +93,58 @@ export async function insertV3Row(table, row) {
   }
 }
 
+export async function joinSoberOnly() {
+  try {
+    const { data, error } = await supabase.rpc('join_soberonly');
+    if (error) return { ok: false, error };
+    return { ok: data === true, error: null };
+  } catch (error) {
+    return { ok: false, error };
+  }
+}
+
+export async function callMemberAction(op, params = {}) {
+  try {
+    const { data, error } = await supabase.rpc('member_action', { op, params });
+    if (error) return { data: null, error };
+    return { data, error: null };
+  } catch (error) {
+    return { data: null, error };
+  }
+}
+
+export async function saveMemberProfile(card, preferences) {
+  try {
+    const { data, error } = await supabase.rpc('save_member_profile', { card, preferences });
+    if (error) return { ok: false, error };
+    return { ok: data === true, error: null };
+  } catch (error) {
+    return { ok: false, error };
+  }
+}
+
 export async function loadMemberBundle(userId) {
   try {
-    const [mRes, pRes, prRes, cRes] = await Promise.all([
-      supabase
-        .from('membership')
-        .select('user_id,is_active,founder,founding_member,tester,original_tester')
-        .eq('user_id', userId)
-        .eq('is_active', true)
-        .maybeSingle(),
+    let mRes = await supabase
+      .from('membership')
+      .select('user_id,is_active,founder,founding_member,tester,original_tester')
+      .eq('user_id', userId)
+      .eq('is_active', true)
+      .maybeSingle();
+
+    if (!mRes.data) {
+      const joined = await joinSoberOnly();
+      if (joined.ok) {
+        mRes = await supabase
+          .from('membership')
+          .select('user_id,is_active,founder,founding_member,tester,original_tester')
+          .eq('user_id', userId)
+          .eq('is_active', true)
+          .maybeSingle();
+      }
+    }
+
+    const [pRes, prRes, cRes, contentRes, safetyRes] = await Promise.all([
       supabase.from('profiles').select('*').eq('user_id', userId).maybeSingle(),
       supabase
         .from('member_preferences')
@@ -112,16 +155,20 @@ export async function loadMemberBundle(userId) {
         .from('calendar_entries')
         .select('*')
         .eq('user_id', userId)
-        .in('category', ['plan', 'date', 'weekly', 'home_group'])
+        .in('category', ['plan', 'date', 'weekly', 'home_group']),
+      mRes.data ? callMemberAction('content_options') : Promise.resolve({ data: null }),
+      mRes.data ? callMemberAction('safety_status') : Promise.resolve({ data: null })
     ]);
 
     return {
       membership: mRes.data || null,
       profile: pRes.data ? { ...pRes.data, ...(prRes.data || {}) } : null,
-      plans: Array.isArray(cRes.data) ? cRes.data : []
+      plans: Array.isArray(cRes.data) ? cRes.data : [],
+      contentOptions: contentRes?.data || null,
+      safetyStatus: safetyRes?.data || null
     };
   } catch {
-    return { membership: null, profile: null, plans: [] };
+    return { membership: null, profile: null, plans: [], contentOptions: null, safetyStatus: null };
   }
 }
 

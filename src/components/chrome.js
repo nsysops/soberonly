@@ -1,0 +1,319 @@
+import { SOCIAL_LINKS } from '../config.js';
+import {
+  state,
+  logoSvg,
+  escapeHtml,
+  isFounder,
+  getCity,
+  getCityDirectories,
+  allEvents
+} from '../state.js';
+
+export function renderHeader() {
+  const city = getCity();
+  const displayName = state.profile?.display_name || (state.user?.email ? state.user.email.split('@')[0] : '');
+  const pinSvg = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#FF5A2C" stroke-width="2.4" style="flex-shrink:0"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>';
+  const chevSvg = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="flex-shrink:0"><path d="m6 9 6 6 6-6"/></svg>';
+  const menuSvg = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
+  return `<header class="site-nav">
+    <div class="site-nav-inner">
+      <div class="nav-left">
+        <button class="brand" data-view="home" aria-label="SoberOnly home">
+          ${logoSvg(26, '#FF5A2C', '#121318')}
+          <span>SoberOnly</span>
+        </button>
+        <button class="city-btn" data-open-modal="city" aria-label="Choose city">
+          ${pinSvg}
+          <span class="city-label-short">${escapeHtml(city.short)}</span>
+          <span class="city-label-full">${escapeHtml(city.name)}</span>
+          ${chevSvg}
+        </button>
+      </div>
+      <div class="nav-right">
+        <div class="nav-auth">
+          ${state.user ? `
+            <button class="btn btn-soft btn-sm" data-view="app" data-sub="profile">${escapeHtml(displayName || 'Account')}</button>
+            <button class="btn btn-outline btn-sm" data-signout>Sign out</button>
+          ` : `
+            <button class="btn btn-ghost" style="padding:8px 10px;font-size:13px" data-auth-open="login">Sign in</button>
+            <button class="btn btn-ink btn-sm" data-auth-open="join">Join free</button>
+          `}
+        </div>
+        <button class="menu-btn" data-toggle-drawer aria-label="Open menu" aria-expanded="${state.drawerOpen ? 'true' : 'false'}">${menuSvg}</button>
+      </div>
+    </div>
+  </header>`;
+}
+
+export function renderFooter() {
+  const dirs = getCityDirectories();
+  return `<footer class="site-footer">
+    <div class="container footer-grid">
+      <div class="footer-col footer-brand">
+        <div class="row-gap">${logoSvg(24, '#FF5A2C', '#121318')}<strong style="font-style:italic;font-size:18px;margin:0">SoberOnly</strong></div>
+        <p class="text-sm" style="max-width:280px">The strictly sober social network. Started in Omaha, expanding nationwide.</p>
+        <a href="mailto:${SOCIAL_LINKS.email}" class="muted">${SOCIAL_LINKS.email}</a>
+      </div>
+      <div class="footer-col">
+        <strong>Explore</strong>
+        <button data-view="explore">Schedule &amp; meetings</button>
+        <button data-view="social" data-sub="company">Looking for company</button>
+        <button data-view="social" data-sub="crews">Crews</button>
+        <button data-view="app" data-sub="contribute">Submit an event</button>
+      </div>
+      <div class="footer-col">
+        <strong>Meetings</strong>
+        ${dirs.map(d => `<a href="${escapeHtml(d.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(d.label)}</a>`).join('')}
+      </div>
+      <div class="footer-col">
+        <strong>Help &amp; Legal</strong>
+        <button data-fb-open="Feedback">Feedback</button>
+        <button data-fb-open="Bug report">Report a bug</button>
+        <button data-legal-open="privacy">Privacy</button>
+        <button data-legal-open="guidelines">Community guidelines</button>
+        <a href="${SOCIAL_LINKS.youtube}" target="_blank" rel="noopener noreferrer">YouTube</a>
+      </div>
+    </div>
+    <div class="footer-bottom">SoberOnly, 18+, strictly alcohol free.</div>
+  </footer>`;
+}
+
+export function renderBottomNav() {
+  const tabs = [
+    ['home', 'Home', '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>'],
+    ['explore', 'Explore', '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>'],
+    ['social', 'Social', '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>'],
+    ['cities', 'Cities', '<path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="3"/>'],
+    ['app', 'App', '<rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/>']
+  ];
+  return `<nav class="bottom-nav" aria-label="Main navigation">
+    <div class="bottom-nav-inner">
+      ${tabs.map(([key, label, path]) => `
+        <button data-view="${key}" class="${state.view === key ? 'active' : ''}" aria-current="${state.view === key ? 'page' : 'false'}">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>
+          <span>${label}</span>
+        </button>
+      `).join('')}
+    </div>
+  </nav>`;
+}
+
+export function renderDrawer() {
+  if (!state.drawerOpen) return '';
+  const displayName = state.profile?.display_name || (state.user?.email ? state.user.email.split('@')[0] : 'Member');
+  const openCount = state.pendingSubmissions.length + state.inbox.filter(i => !i.done).length;
+  return `<div class="drawer-backdrop" data-close-drawer-backdrop>
+    <aside class="drawer-panel" role="dialog" aria-modal="true" aria-label="Menu">
+      <div class="drawer-head">
+        <div class="row-gap">${logoSvg(24, '#FF5A2C', '#121318')}<strong style="font-style:italic;font-size:18px">SoberOnly</strong></div>
+        <button class="icon-close" data-close-drawer aria-label="Close menu">×</button>
+      </div>
+      <div class="drawer-body">
+        <div class="drawer-group">
+          <p class="drawer-group-label">Account</p>
+          ${state.user ? `
+            <div class="card card-paper" style="padding:12px;gap:8px;margin:0 4px 6px">
+              <strong style="font-size:14px">${escapeHtml(displayName)}</strong>
+              <span class="muted truncate">${escapeHtml(state.user.email || '')}</span>
+              <div class="row-gap" style="margin-top:4px">
+                <button class="btn btn-sm btn-ink" data-view="app" data-sub="calendar">My Calendar</button>
+                <button class="btn btn-sm btn-outline" data-signout>Sign out</button>
+              </div>
+            </div>
+          ` : `
+            <div class="grid-2-always" style="padding:0 4px">
+              <button class="btn btn-outline btn-sm" data-drawer-auth="login">Sign in</button>
+              <button class="btn btn-ink btn-sm" data-drawer-auth="join">Join free</button>
+            </div>
+          `}
+        </div>
+
+        <div class="drawer-group">
+          <p class="drawer-group-label">Navigate</p>
+          <button class="drawer-item ${state.view === 'home' ? 'active' : ''}" data-view="home"><span>Home</span></button>
+          <button class="drawer-item ${state.view === 'explore' ? 'active' : ''}" data-view="explore"><span>Explore schedule</span></button>
+          <button class="drawer-item ${state.view === 'social' && state.socialSub === 'company' ? 'active' : ''}" data-view="social" data-sub="company"><span>Looking for company</span></button>
+          <button class="drawer-item ${state.view === 'social' && state.socialSub === 'crews' ? 'active' : ''}" data-view="social" data-sub="crews"><span>Crews</span></button>
+          <button class="drawer-item ${state.view === 'social' && state.socialSub === 'milestones' ? 'active' : ''}" data-view="social" data-sub="milestones"><span>Milestones</span></button>
+          <button class="drawer-item ${state.view === 'cities' ? 'active' : ''}" data-view="cities"><span>Cities</span><span class="pill pill-soft">${state.citiesData.liveHubs.length} live</span></button>
+        </div>
+
+        <div class="drawer-group">
+          <p class="drawer-group-label">Shortcuts</p>
+          <button class="drawer-item" data-view="app" data-sub="contribute"><span>Submit an event</span></button>
+          <button class="drawer-item" data-view="app" data-sub="contribute" data-scroll="digest-section"><span>Weekly digest</span></button>
+          <button class="drawer-item" data-view="app" data-sub="people"><span>People &amp; Chat</span></button>
+          <button class="drawer-item" data-view="app" data-sub="profile"><span>Profile &amp; Privacy</span></button>
+          ${isFounder() ? `<button class="drawer-item" data-view="app" data-sub="founder"><span>Founder Desk</span><span class="pill pill-amber">${openCount}</span></button>` : ''}
+          <button class="drawer-item" data-go-download><span>Mobile apps beta</span></button>
+          <a class="drawer-item" href="${SOCIAL_LINKS.facebook}" target="_blank" rel="noopener noreferrer"><span>Facebook community</span></a>
+        </div>
+
+        <div class="drawer-group">
+          <p class="drawer-group-label">Support</p>
+          <button class="drawer-item" data-drawer-fb="Feedback"><span>Send feedback</span></button>
+          <button class="drawer-item" data-drawer-fb="Bug report"><span>Report a bug</span></button>
+          <button class="drawer-item" data-drawer-fb="City request"><span>Request a city</span></button>
+          <button class="drawer-item" data-drawer-legal="privacy"><span>Privacy</span></button>
+          <button class="drawer-item" data-drawer-legal="guidelines"><span>Community guidelines</span></button>
+        </div>
+      </div>
+    </aside>
+  </div>`;
+}
+
+export function renderModal() {
+  if (!state.modal) return '';
+  const closeBtn = `<button class="icon-close" data-close-modal aria-label="Close modal">×</button>`;
+
+  if (state.modal === 'city') {
+    const q = state.citySearch.trim().toLowerCase();
+    const live = state.citiesData.liveHubs.filter(h => !q || h.name.toLowerCase().includes(q));
+    const next = state.citiesData.launchingNext.filter(n => !q || n.name.toLowerCase().includes(q));
+    return `<div class="modal-backdrop" data-backdrop>
+      <div class="modal-card wide" role="dialog" aria-modal="true">
+        <div class="modal-head">
+          <div><p class="eyebrow eyebrow-sun">Nationwide city framework</p><h2 class="tight" style="font-size:24px;font-weight:800;margin-top:4px">Choose your city</h2></div>
+          ${closeBtn}
+        </div>
+        <div class="modal-body">
+          <div class="row-gap">
+            <input class="input input-paper" id="city-search-input" type="search" value="${escapeHtml(state.citySearch)}" placeholder="Search any U.S. city" style="flex:1" />
+            <button class="btn btn-ink" data-use-location>Use my location</button>
+          </div>
+          <p class="eyebrow" style="color:var(--ink-3)">Live hubs</p>
+          <div class="grid-2">
+            ${live.map(h => `<button class="hub-btn ${h.slug === state.citySlug ? 'active' : ''}" data-pick-city="${h.slug}">
+              <div class="row-between"><strong>${escapeHtml(h.name)}</strong>${h.tier === 'Flagship' ? `<span class="pill pill-sun">Flagship</span>` : ''}</div>
+              <small>${h.plans} plans, ${h.freeTonight} free tonight</small>
+            </button>`).join('')}
+          </div>
+          <p class="eyebrow" style="color:var(--ink-3);margin-top:6px">Launching next</p>
+          <div class="stack-sm">
+            ${next.map(n => {
+              const voted = Boolean(state.votes[n.slug]);
+              const count = n.votes + (voted ? 1 : 0);
+              const pct = Math.min(100, Math.round((count / state.citiesData.goalRequests) * 100));
+              return `<div class="card" style="padding:14px;flex-direction:row;align-items:center;gap:12px">
+                <div style="flex:1;min-width:0">
+                  <div class="meta-row"><strong>${escapeHtml(n.name)}</strong><span class="muted">${count} of ${state.citiesData.goalRequests}</span></div>
+                  <div class="progress" style="margin-top:6px"><span style="width:${pct}%"></span></div>
+                </div>
+                <button class="btn btn-sm ${voted ? 'btn-mint' : 'btn-ink'}" data-vote-city="${escapeHtml(n.slug)}">${voted ? 'Requested' : 'Request'}</button>
+              </div>`;
+            }).join('')}
+          </div>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  if (state.modal === 'lfc') {
+    const events = allEvents();
+    return `<div class="modal-backdrop" data-backdrop>
+      <div class="modal-card" role="dialog" aria-modal="true">
+        <div class="modal-head">
+          <div><h2 class="tight" style="font-size:20px;font-weight:800">I am looking for company</h2><p class="muted">Post for sober locals in ${escapeHtml(getCity().short)}.</p></div>
+          ${closeBtn}
+        </div>
+        <form class="modal-body" id="lfc-form">
+          <label class="field">Going to
+            <select class="select" id="lfc-event">
+              <option value="Open to anything">Open to anything tonight</option>
+              ${events.map(e => `<option ${state.lfcPresetEvent === e.title ? 'selected' : ''} value="${escapeHtml(e.title)}">${escapeHtml(e.title)}</option>`).join('')}
+            </select>
+          </label>
+          <label class="field">Short note<input class="input input-paper" id="lfc-note" required maxlength="140" placeholder="Example: Meet at the front door 10 minutes early?" /></label>
+          <div class="grid-2">
+            <label class="field">Group size
+              <select class="select" id="lfc-size"><option value="2">Just one person</option><option value="4" selected>Up to 4</option><option value="6">Up to 6</option></select>
+            </label>
+            <label class="field">Your first name<input class="input input-paper" id="lfc-name" required value="${escapeHtml(state.profile?.display_name || '')}" placeholder="Example: Alex" /></label>
+          </div>
+          <p class="muted">Every plan must be strictly alcohol free. Posts expire automatically after the plan ends.</p>
+          <button type="submit" class="btn btn-sky btn-block">Post to Looking for company</button>
+        </form>
+      </div>
+    </div>`;
+  }
+
+  if (state.modal === 'fb') {
+    const city = getCity();
+    return `<div class="modal-backdrop" data-backdrop>
+      <div class="modal-card" role="dialog" aria-modal="true">
+        <div class="modal-head">
+          <h2 class="tight" style="font-size:20px;font-weight:800">Send feedback</h2>
+          ${closeBtn}
+        </div>
+        <form class="modal-body" id="fb-form">
+          <div class="grid-2" style="gap:8px">
+            ${['Feedback', 'Bug report', 'City request', 'Listing correction'].map(t =>
+              `<button type="button" class="btn btn-sm ${state.fbType === t ? 'btn-ink' : 'btn-outline'}" data-fb-type="${t}">${t}</button>`
+            ).join('')}
+          </div>
+          <label class="field">Details<textarea class="textarea input-paper" id="fb-text" rows="4" required placeholder="Share your idea, bug, city, or listing update"></textarea></label>
+          <div class="meta-row" style="padding:10px 12px;border-radius:12px;background:var(--paper);border:1px solid var(--line)">
+            <span class="muted">Attached automatically</span>
+            <strong style="font-size:12px">${escapeHtml(city.short)}, ${escapeHtml(state.device)}</strong>
+          </div>
+          <button type="submit" class="btn btn-sun btn-block">Send to review team</button>
+        </form>
+      </div>
+    </div>`;
+  }
+
+  if (state.modal === 'auth') {
+    const isJoin = state.authTab === 'join';
+    const isReset = state.authTab === 'reset';
+    return `<div class="modal-backdrop" data-backdrop>
+      <div class="modal-card" role="dialog" aria-modal="true">
+        <div class="modal-head">
+          <div class="chips">
+            <button class="chip ${!isJoin && !isReset ? 'active-ink' : ''}" data-auth-tab="login">Sign in</button>
+            <button class="chip ${isJoin ? 'active-ink' : ''}" data-auth-tab="join">Join free</button>
+          </div>
+          ${closeBtn}
+        </div>
+        <form class="modal-body" id="auth-form">
+          <div>
+            <h2 class="tight" style="font-size:22px;font-weight:800">${isReset ? 'Reset password' : isJoin ? 'Join SoberOnly' : 'Welcome back'}</h2>
+            <p class="muted" style="margin-top:4px">${isReset ? 'We will email you a secure password reset link.' : 'Sign in with your SoberOnly account.'}</p>
+          </div>
+          <label class="field">Email<input class="input input-paper" id="auth-email" type="email" required placeholder="you@example.com" /></label>
+          ${isReset ? '' : `<label class="field">Password<input class="input input-paper" id="auth-password" type="password" required minlength="8" placeholder="Your password" /></label>`}
+          ${isJoin ? `<label class="check-row"><input type="checkbox" required /> <span>I am 18 or older and agree to the Community guidelines and Privacy notice.</span></label>` : ''}
+          <button type="submit" class="btn btn-sun btn-block">${isReset ? 'Send reset email' : isJoin ? 'Create account' : 'Sign in'}</button>
+          ${!isJoin && !isReset ? `<button type="button" class="muted" style="text-align:center;text-decoration:underline" data-auth-tab="reset">Forgot password?</button>` : ''}
+        </form>
+      </div>
+    </div>`;
+  }
+
+  if (state.modal === 'legal') {
+    const isPriv = state.legalTab === 'privacy';
+    return `<div class="modal-backdrop" data-backdrop>
+      <div class="modal-card wide" role="dialog" aria-modal="true">
+        <div class="modal-head">
+          <div class="chips">
+            <button class="chip ${isPriv ? 'active-ink' : ''}" data-legal-tab="privacy">Privacy notice</button>
+            <button class="chip ${!isPriv ? 'active-ink' : ''}" data-legal-tab="guidelines">Community guidelines</button>
+          </div>
+          ${closeBtn}
+        </div>
+        <div class="modal-body text-sm" style="line-height:1.6">
+          ${isPriv ? `
+            <p>SoberOnly uses encrypted cloud storage for accounts, profiles, calendars, crews, and moderation, and secure transactional email for account alerts and weekly digests.</p>
+            <p>Your Home Group and My Calendar remain private. You control whether Discovery is turned on, and you can export or request deletion of your account inside Profile &amp; Privacy anytime.</p>
+            <p>Location lookups for nearest city run only in your browser when you click Use my location. No GPS history is stored.</p>
+          ` : `
+            <p><strong>1. Strictly alcohol free.</strong> Every event, hangout, and submission must be free of alcohol, bars, breweries, and BYOB.</p>
+            <p><strong>2. Respect recovery and anonymity.</strong> Never share someone else's attendance, sober date, or story without permission.</p>
+            <p><strong>3. Be welcoming and safe.</strong> Adults 18+ only. Use Report and Block if anyone crosses a boundary.</p>
+          `}
+        </div>
+      </div>
+    </div>`;
+  }
+
+  return '';
+}

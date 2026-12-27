@@ -254,6 +254,24 @@ create policy "submissions_founder_all" on public.event_submissions for all usin
 drop policy if exists "digest_insert" on public.digest_settings;
 create policy "digest_insert" on public.digest_settings for insert with check (true);
 
+drop policy if exists "digest_owner_select" on public.digest_settings;
+create policy "digest_owner_select" on public.digest_settings for select using (
+  auth.uid() = user_id or public.is_soberonly_founder()
+);
+
+drop policy if exists "digest_owner_update" on public.digest_settings;
+create policy "digest_owner_update" on public.digest_settings for update using (
+  auth.uid() = user_id or public.is_soberonly_founder()
+) with check (
+  auth.uid() = user_id or public.is_soberonly_founder()
+);
+
+drop policy if exists "crew_polls_auth_read" on public.crew_polls;
+create policy "crew_polls_auth_read" on public.crew_polls for select using (auth.role() = 'authenticated');
+
+drop policy if exists "crew_polls_auth_insert" on public.crew_polls;
+create policy "crew_polls_auth_insert" on public.crew_polls for insert with check (auth.uid() = created_by);
+
 drop policy if exists "cheers_public_read" on public.milestone_cheers;
 create policy "cheers_public_read" on public.milestone_cheers for select using (true);
 
@@ -297,9 +315,29 @@ values
   ('tulsa-ok', 'Tulsa, OK', 'Tulsa', 'OK', 'America/Chicago', 36.154, -95.9928, 'Arts District', 'launching_next', false, 0, 0, 57)
 on conflict (slug) do nothing;
 
--- Seed initial automated feed registry for Omaha AA TSML and Omaha NA BMLT
+-- Seed automated AA/NA feed registry across the 11 live hubs.
+-- Verify regional endpoint URLs before enabling unverified rows in production.
 insert into public.city_sources (city_slug, source_name, connector_type, endpoint_url, enabled)
 values
   ('omaha-ne', 'Omaha AA (TSML)', 'aa_tsml', 'https://www.omahaaa.org/wp-admin/admin-ajax.php?action=meetings', true),
-  ('omaha-ne', 'Eastern Nebraska NA (BMLT)', 'na_bmlt', 'https://bmlt.omaha-na.org/main_server/client_interface/json/?switcher=GetSearchResults', true)
+  ('omaha-ne', 'Eastern Nebraska NA (BMLT)', 'na_bmlt', 'https://bmlt.omaha-na.org/main_server/client_interface/json/?switcher=GetSearchResults', true),
+  ('council-bluffs-ia', 'Omaha & Council Bluffs AA (TSML)', 'aa_tsml', 'https://www.omahaaa.org/wp-admin/admin-ajax.php?action=meetings', true),
+  ('lincoln-ne', 'Lincoln Area AA (TSML)', 'aa_tsml', 'https://www.lincaa.org/wp-admin/admin-ajax.php?action=meetings', false),
+  ('lincoln-ne', 'Nebraska NA Region (BMLT)', 'na_bmlt', 'https://bmlt.omaha-na.org/main_server/client_interface/json/?switcher=GetSearchResults', false),
+  ('des-moines-ia', 'Des Moines AA Intergroup (TSML)', 'aa_tsml', 'https://www.aadesmoines.org/wp-admin/admin-ajax.php?action=meetings', false),
+  ('des-moines-ia', 'Central Iowa NA (BMLT)', 'na_bmlt', 'https://bmlt.iowana.org/main_server/client_interface/json/?switcher=GetSearchResults', false),
+  ('kansas-city-mo', 'Kansas City AA Intergroup (TSML)', 'aa_tsml', 'https://kc-aa.org/wp-admin/admin-ajax.php?action=meetings', false),
+  ('kansas-city-mo', 'Show Me Region NA (BMLT)', 'na_bmlt', 'https://bmlt.showme.org/main_server/client_interface/json/?switcher=GetSearchResults', false),
+  ('chicago-il', 'Chicago AA Intergroup (TSML)', 'aa_tsml', 'https://www.chicagoaa.org/wp-admin/admin-ajax.php?action=meetings', false),
+  ('chicago-il', 'Chicagoland Region NA (BMLT)', 'na_bmlt', 'https://bmlt.chicagona.org/main_server/client_interface/json/?switcher=GetSearchResults', false),
+  ('minneapolis-mn', 'Minneapolis AA Intergroup (TSML)', 'aa_tsml', 'https://aaminneapolis.org/wp-admin/admin-ajax.php?action=meetings', false),
+  ('minneapolis-mn', 'Minnesota Region NA (BMLT)', 'na_bmlt', 'https://bmlt.naminnesota.org/main_server/client_interface/json/?switcher=GetSearchResults', false),
+  ('denver-co', 'Denver AA Intergroup (TSML)', 'aa_tsml', 'https://daccaa.org/wp-admin/admin-ajax.php?action=meetings', false),
+  ('denver-co', 'Colorado Region NA (BMLT)', 'na_bmlt', 'https://bmlt.nacolorado.org/main_server/client_interface/json/?switcher=GetSearchResults', false),
+  ('new-york-ny', 'NYC AA Intergroup (TSML)', 'aa_tsml', 'https://www.nyintergroup.org/wp-admin/admin-ajax.php?action=meetings', false),
+  ('new-york-ny', 'Greater NY Region NA (BMLT)', 'na_bmlt', 'https://bmlt.newyorkna.org/main_server/client_interface/json/?switcher=GetSearchResults', false),
+  ('phoenix-az', 'Salt River AA Intergroup (TSML)', 'aa_tsml', 'https://aaphoenix.org/wp-admin/admin-ajax.php?action=meetings', false),
+  ('phoenix-az', 'Arizona Region NA (BMLT)', 'na_bmlt', 'https://bmlt.arizona-na.org/main_server/client_interface/json/?switcher=GetSearchResults', false),
+  ('los-angeles-ca', 'Los Angeles AA Central Office (TSML)', 'aa_tsml', 'https://lacoaa.org/wp-admin/admin-ajax.php?action=meetings', false),
+  ('los-angeles-ca', 'Southern California NA (BMLT)', 'na_bmlt', 'https://bmlt.todayna.org/main_server/client_interface/json/?switcher=GetSearchResults', false)
 on conflict do nothing;
