@@ -343,6 +343,12 @@ function isFounder() {
   return Boolean(state.user && state.membership?.is_active && state.membership?.founder);
 }
 
+function scrollToTopInstant() {
+  window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+  document.documentElement.scrollTop = 0;
+  document.body.scrollTop = 0;
+}
+
 function setView(view, sub = null, scrollTarget = null) {
   state.view = view;
   if (sub && view === 'social') state.socialSub = sub;
@@ -352,13 +358,20 @@ function setView(view, sub = null, scrollTarget = null) {
   state.drawerOpen = false;
   render();
   if (scrollTarget) {
+    scrollToTopInstant();
     requestAnimationFrame(() => {
-      const el = document.getElementById(scrollTarget);
-      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      else window.scrollTo({ top: 0, behavior: 'smooth' });
+      requestAnimationFrame(() => {
+        const el = document.getElementById(scrollTarget);
+        if (!el) return scrollToTopInstant();
+        const nav = document.querySelector('.site-nav');
+        const offset = (nav ? nav.getBoundingClientRect().height : 64) + 12;
+        const top = Math.max(0, el.getBoundingClientRect().top + window.scrollY - offset);
+        window.scrollTo({ top, left: 0, behavior: 'smooth' });
+      });
     });
   } else {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    scrollToTopInstant();
+    requestAnimationFrame(scrollToTopInstant);
   }
 }
 
@@ -1256,18 +1269,25 @@ function renderMemberApp() {
     </div>`;
   }
 
+  const memberName = state.profile?.display_name || (state.user?.email ? state.user.email.split('@')[0] : 'Member');
   return `
   <div class="sub-nav">
-    <div class="sub-nav-inner">
+    <div class="sub-nav-inner" style="flex-direction:column;align-items:stretch;gap:10px">
+      <div class="row-between" style="flex-wrap:nowrap">
+        <div class="row-gap" style="flex-wrap:nowrap;min-width:0">
+          <strong class="tight" style="font-size:17px">Member App</strong>
+          ${state.user ? `<span class="pill pill-mint truncate">${escapeHtml(memberName)}</span>` : ''}
+        </div>
+        ${state.user
+          ? `<button class="btn btn-sky btn-sm" data-open-modal="lfc">+ Looking for company</button>`
+          : `<button class="btn btn-ink btn-sm" data-auth-open="login">Sign in</button>`}
+      </div>
       <div class="chips-scroll">
         ${subTabs.map(([k, l]) => `<button class="chip ${state.appSub === k ? 'active-ink' : ''}" data-app-sub="${k}">${l}</button>`).join('')}
       </div>
-      <div class="row-gap">
-        <button class="btn btn-sky btn-sm" data-open-modal="lfc">+ Looking for company</button>
-      </div>
     </div>
   </div>
-  <section class="section" style="padding-top:28px">
+  <section class="section" style="padding-top:24px">
     <div class="container">${body}</div>
   </section>`;
 }
@@ -1561,7 +1581,7 @@ function render() {
   root.innerHTML = `
     ${renderHeader()}
     <div class="app-body">
-      ${renderBanner()}
+      ${state.view === 'home' ? renderBanner() : ''}
       <main>
         ${mainHtml}
       </main>
@@ -1597,7 +1617,7 @@ function bindEvents() {
     setView(view, sub, scrollTarget);
   });
   on('[data-go-download]', 'click', () => setView('home', null, 'download'));
-  on('[data-social-sub]', 'click', e => { state.socialSub = e.currentTarget.dataset.socialSub; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+  on('[data-social-sub]', 'click', e => { state.socialSub = e.currentTarget.dataset.socialSub; render(); scrollToTopInstant(); });
 
   on('[data-toggle-drawer]', 'click', () => { state.drawerOpen = !state.drawerOpen; render(); });
   on('[data-close-drawer]', 'click', () => { state.drawerOpen = false; render(); });
@@ -1885,6 +1905,7 @@ function bindEvents() {
     if (nextSub === 'founder' && !isFounder()) return;
     state.appSub = nextSub;
     render();
+    scrollToTopInstant();
   });
   const appFree = document.getElementById('app-free-toggle');
   if (appFree) appFree.addEventListener('change', e => { state.freeTonight = e.target.checked; render(); showToast(state.freeTonight ? 'Free tonight is on' : 'Free tonight is off'); });
