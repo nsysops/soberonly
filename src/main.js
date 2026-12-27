@@ -108,6 +108,79 @@ function scrollToTopInstant() {
 
 let authEpoch = 0;
 let currentAuthUserId = null;
+let recoveryUserId = null;
+let recoveryForm = null;
+
+function recovering() {
+  return !!recoveryUserId && recoveryUserId === state.user?.id &&
+    state.authTab === 'newpass' && state.modal === 'auth';
+}
+
+function clearRecovery() {
+  recoveryUserId = null;
+  recoveryForm = null;
+  if (state.authTab === 'newpass') {
+    state.authTab = 'login';
+    state.modal = null;
+  }
+}
+
+// Register before the first await. Only a Supabase recovery event opens
+// the password editor. A URL hint or an existing sign-in is insufficient.
+function watchRecovery() {
+  supabase.auth.onAuthStateChange((event, session) => {
+    const id = session?.user?.id;
+    if (event === 'PASSWORD_RECOVERY' && id) {
+      if (currentAuthUserId !== id) resetMemberState({ loadGuest: false });
+      currentAuthUserId = id;
+      state.session = session;
+      state.user = session.user;
+      recoveryUserId = id;
+      state.authError = '';
+      state.authSuccess = '';
+      state.drawerOpen = false;
+      state.view = 'app';
+      state.modal = 'auth';
+      state.authTab = 'newpass';
+      render();
+    } else if (recoveryUserId && (event === 'SIGNED_OUT' || (id && id !== recoveryUserId))) {
+      resetMemberState({ loadGuest: true });
+      currentAuthUserId = null;
+      state.session = null;
+      state.user = null;
+      render();
+    }
+  });
+}
+
+async function submitRecovery(password, form) {
+  const id = recoveryUserId;
+  const stillOpen = () => recovering() && recoveryUserId === id &&
+    document.getElementById('auth-form') === form;
+  if (!stillOpen()) return;
+  try {
+    const { data, error } = await supabase.auth.getUser();
+    if (!stillOpen()) return;
+    if (error || data?.user?.id !== id) {
+      clearRecovery();
+      state.modal = 'auth';
+      state.authTab = 'reset';
+      state.authError = 'Your session changed or expired. Request a new reset email for the intended account.';
+      render();
+      return;
+    }
+    const result = await supabase.auth.updateUser({ password });
+    if (!stillOpen()) return;
+    if (result.error) return showAuthInline('error', result.error.message || 'Could not update password.');
+    clearRecovery();
+    state.authError = '';
+    state.authSuccess = '';
+    render();
+    showToast('Password updated.');
+  } catch {
+    if (stillOpen()) showAuthInline('error', 'Could not confirm the password change. Check your connection and try again.');
+  }
+}
 
 function isStaleAuth(epoch, uid) {
   return epoch !== authEpoch || (state.user?.id || null) !== uid;
@@ -125,6 +198,7 @@ function makeUuid() {
 }
 
 function resetMemberState({ loadGuest = true } = {}) {
+  clearRecovery();
   authEpoch += 1;
   clearNavTab();
   state.membership = null;
@@ -577,6 +651,9 @@ function syncActiveChipScroll() {
 }
 
 function render() {
+  // Replacing the overlay mid-entry would erase the user's password.
+  if (recovering() && recoveryForm && recoveryForm === document.getElementById('auth-form')) return;
+  if (recoveryUserId && !recovering()) clearRecovery();
   mountShell();
   const activeId = document.activeElement?.id;
   const cursor = document.activeElement?.selectionStart;
@@ -597,6 +674,7 @@ function render() {
   document.getElementById('slot-bottom-nav').innerHTML = renderBottomNav();
   document.getElementById('slot-overlay').innerHTML = `${renderDrawer()}${renderModal()}`;
 
+  if (recovering()) recoveryForm = document.getElementById('auth-form');
   bindEvents();
   syncActiveChipScroll();
   requestAnimationFrame(syncActiveChipScroll);
@@ -1458,14 +1536,7 @@ function bindEvents() {
       if (password.length < 8) return showAuthInline('error', 'Choose a password with at least 8 characters.');
       setBusy(true);
       try {
-        const { error } = await supabase.auth.updateUser({ password });
-        if (error) return showAuthInline('error', error.message || 'Could not update password.');
-        state.modal = null;
-        state.authTab = 'login';
-        state.authError = '';
-        state.authSuccess = '';
-        render();
-        return showToast('Password updated.');
+        return await submitRecovery(password, authForm);
       } finally {
         setBusy(false);
       }
@@ -1479,8 +1550,8 @@ function bindEvents() {
       try {
         const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin + window.location.pathname });
         if (error) return showAuthInline('error', error.message || 'Could not send reset email.');
-        showAuthInline('ok', 'Password reset email sent. Check your inbox.');
-        return showToast('Password reset link sent.');
+        showAuthInline('ok', 'If an account exists for ' + email + ', check that inbox for the newest reset link.');
+        return showToast('Check the exact address, including any +alias.');
       } finally {
         setBusy(false);
       }
@@ -2357,6 +2428,12 @@ async function hydrateMember({ respectUrlCity = false } = {}) {
 }
 
 async function init() {
+  // Read error indicators only. Supabase handles the callback itself.
+  const callbackFailed = params => params.has('error') || params.has('error_code');
+  const failedLink = callbackFailed(new URLSearchParams(window.location.hash.slice(1))) ||
+    callbackFailed(new URLSearchParams(window.location.search));
+  watchRecovery();
+  const initialEpoch = authEpoch;
   const hasUrlCity = new URLSearchParams(window.location.search).has('city');
   readRouteFromUrl();
   render();
@@ -2378,18 +2455,28 @@ async function init() {
   state.feedLive = liveRes.live;
   state.listingStatus = statusRes;
 
-  if (sessRes?.data?.session?.user) {
+  // The session returned by the initial request may already be stale.
+  if (initialEpoch === authEpoch && !recovering() && sessRes?.data?.session?.user) {
     resetMemberState({ loadGuest: false });
     state.session = sessRes.data.session;
     state.user = sessRes.data.session.user;
     currentAuthUserId = state.user.id;
+  }
+  if (state.user) {
     await hydrateMember({ respectUrlCity: hasUrlCity });
   } else {
     currentAuthUserId = null;
     loadGuestCalendarState();
   }
 
-  readRouteFromUrl();
+  if (!recovering()) {
+    readRouteFromUrl();
+    if (failedLink) {
+      state.modal = 'auth';
+      state.authTab = 'reset';
+      state.authError = 'This sign-in link could not be used. To reset your password, request a new email.';
+    }
+  }
   render();
   await loadAuthenticatedViews(false);
 
@@ -2431,17 +2518,10 @@ async function init() {
     const nextUid = nextUser?.id || null;
     const identityChanged = nextUid !== currentAuthUserId;
 
-    if (evt === 'PASSWORD_RECOVERY') {
-      if (identityChanged) resetMemberState({ loadGuest: !nextUser });
-      state.session = session;
-      state.user = nextUser;
-      currentAuthUserId = nextUid;
-      state.view = 'app';
-      state.modal = 'auth';
-      state.authTab = 'newpass';
-      render();
-      return;
-    }
+    // The early listener owns recovery. Preserve the form and avoid
+    // duplicating initialization or erasing a guest reset dialog.
+    if (evt === 'PASSWORD_RECOVERY' || recovering()) return;
+    if (evt === 'INITIAL_SESSION' && !identityChanged) return;
 
     if (!nextUser) {
       currentAuthUserId = null;

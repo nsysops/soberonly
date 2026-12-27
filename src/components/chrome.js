@@ -284,6 +284,7 @@ export function renderModal() {
             <h2 class="tight" style="font-size:22px;font-weight:800">${isNewPass ? 'Set a new password' : isReset ? 'Reset password' : isJoin ? 'Join SoberOnly' : 'Welcome back'}</h2>
             <p class="muted" style="margin-top:4px">${isNewPass ? 'Choose a strong password with at least 8 characters.' : isReset ? 'We will email you a secure password reset link.' : isJoin ? 'Create a free SoberOnly account. Adults 18+ only.' : 'Sign in with your SoberOnly account.'}</p>
           </div>
+          ${isNewPass ? `<p id="recovery-account" style="overflow-wrap:anywhere">Changing password for <strong>${escapeHtml(state.user?.email || '')}</strong>. If this is the wrong account, close this window.</p>` : ''}
           <div id="auth-error" class="form-alert form-alert-error" role="alert" ${state.authError ? '' : 'hidden'}>${escapeHtml(state.authError)}</div>
           <div id="auth-status" class="form-alert form-alert-ok" role="status" ${state.authSuccess ? '' : 'hidden'}>${escapeHtml(state.authSuccess)}</div>
           ${isNewPass ? '' : `<label class="field">Email<input class="input input-paper" id="auth-email" type="email" autocomplete="email" required placeholder="you@example.com" /></label>`}
