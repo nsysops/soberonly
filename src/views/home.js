@@ -118,17 +118,15 @@ export function renderHome() {
         <div>
           ${isLive && heroItems.length ? heroItems.map(item => `
             <button class="hero-board-row" data-view="explore">
-              <div style="min-width:0">
-                <div class="row-gap">
-                  <span class="pill ${catPillClass(item.cat)}">${escapeHtml(item.tag)}</span>
-                  <span class="muted">${escapeHtml(item.when)}</span>
-                </div>
-                <p style="font-size:14px;font-weight:800;margin-top:4px" class="truncate">${escapeHtml(item.title)}</p>
+              <div class="row-gap" style="width:100%;justify-content:space-between;flex-wrap:nowrap">
+                <span class="pill ${catPillClass(item.cat)}" style="flex-shrink:0">${escapeHtml(item.tag)}</span>
+                <span class="muted truncate" style="flex-shrink:1">${escapeHtml(item.when)}</span>
               </div>
-              <span class="muted" style="flex-shrink:0;font-weight:700">${escapeHtml(item.place || 'Details')}</span>
+              <p style="font-size:14px;font-weight:800;width:100%" class="truncate">${escapeHtml(item.title)}</p>
+              <span class="hero-board-place">${escapeHtml(item.place || 'Details')}</span>
             </button>
           `).join('') : dirs.slice(0, 3).map(d => `
-            <a class="hero-board-row" href="${escapeHtml(d.url)}" target="_blank" rel="noopener noreferrer">
+            <a class="hero-board-row" style="flex-direction:row;align-items:center;justify-content:space-between;gap:12px" href="${escapeHtml(d.url)}" target="_blank" rel="noopener noreferrer">
               <div style="min-width:0">
                 <p style="font-size:14px;font-weight:800" class="truncate">${escapeHtml(d.label)}</p>
                 <p class="muted">Official recovery directory</p>
