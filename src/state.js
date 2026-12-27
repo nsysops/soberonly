@@ -1,13 +1,7 @@
 import { SOCIAL_LINKS } from './config.js';
 import { isStrictlySoberEvent } from './guardrails-client.js';
-import {
-  SEED_FEATURED_EVENTS,
-  SEED_LFC,
-  SEED_CREWS,
-  SEED_MILESTONES,
-  SEED_INBOX,
-  SEED_PENDING_SUBMISSIONS
-} from './data/seed.js';
+import { REAL_OMAHA_FALLBACK_EVENTS } from './data/seed.js';
+import { resolveCityContext, marketSlugForPlace } from './markets.js';
 
 // Exact original SoberOnly sun-with-a-path SVG geometry from soberonly.com/mark.svg
 export function logoSvg(size = 28, sun = '#FF5A2C', path = '#121318') {
@@ -66,17 +60,36 @@ export function localNowParts(timeZone) {
     day: '2-digit',
     hour: 'numeric',
     minute: '2-digit',
-    hour12: true
+    hour12: true,
+    hourCycle: 'h12'
   });
   const parts = Object.fromEntries(fmt.formatToParts(new Date()).map(p => [p.type, p.value]));
   const isoDate = `${parts.year}-${parts.month}-${parts.day}`;
   const dayIdx = DAY_NAMES.indexOf(parts.weekday);
+  const fmt24 = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: timeZone || 'America/Chicago',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23'
+  });
+  const hhmm = fmt24.format(new Date());
   return {
     weekday: parts.weekday,
     dayIdx: dayIdx >= 0 ? dayIdx : 0,
     isoDate,
+    hhmm,
     label: `${parts.hour}:${parts.minute} ${parts.dayPeriod}`
   };
+}
+
+export function shiftIsoDate(iso, offsetDays) {
+  const ms = Date.parse(`${iso}T12:00:00Z`) + offsetDays * 86400000;
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+export function dayIndexFromIso(iso) {
+  const d = new Date(`${iso}T12:00:00Z`);
+  return Number.isNaN(d.getTime()) ? 0 : d.getUTCDay();
 }
 
 export function formatTime12(hhmm) {
@@ -95,19 +108,6 @@ export function formatShortDate(iso) {
   return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
 }
 
-export function nearestHub(lat, lng, hubs) {
-  let best = hubs[0];
-  let bestDist = Infinity;
-  for (const h of hubs) {
-    const d = Math.hypot(h.lat - lat, h.lng - lng);
-    if (d < bestDist) {
-      bestDist = d;
-      best = h;
-    }
-  }
-  return best;
-}
-
 let toastTimer;
 export function showToast(msg) {
   const el = document.getElementById('so-toast');
@@ -119,31 +119,32 @@ export function showToast(msg) {
   toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
 }
 
+// Discreet one-time calendar file (no recovery or brand identifiers).
 export function downloadIcs(title, venue, isoDate, timeStr) {
   const datePart = (isoDate || '2026-12-31').replace(/-/g, '');
-  const timePart = (timeStr || '19:00').replace(':', '') + '00';
+  const timePart = (timeStr || '19:00').replace(':', '').slice(0, 4) + '00';
   const start = `${datePart}T${timePart}`;
   const ics = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//SoberOnly//EN',
+    'PRODID:-//Personal Calendar//EN',
     'BEGIN:VEVENT',
     `SUMMARY:${title}`,
     `LOCATION:${venue}`,
     `DTSTART:${start}`,
-    'DESCRIPTION:Strictly sober plan saved from SoberOnly. Confirm details with the organizer.',
+    'DESCRIPTION:One-time reminder saved on your device. This file does not update automatically. Confirm details with the organizer.',
     'END:VEVENT',
     'END:VCALENDAR'
   ].join('\r\n');
   const url = URL.createObjectURL(new Blob([ics], { type: 'text/calendar;charset=utf-8' }));
   const a = document.createElement('a');
   a.href = url;
-  a.download = `${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.ics`;
+  a.download = 'reminder.ics';
   document.body.appendChild(a);
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
-  showToast(`Downloaded calendar file for ${title}`);
+  showToast('Downloaded one-time reminder file.');
 }
 
 export function catPillClass(cat) {
@@ -153,6 +154,9 @@ export function catPillClass(cat) {
   return 'pill-sun';
 }
 
+const DEFAULT_PLACE = { name: 'Omaha', state: 'NE', confirmed: true };
+const savedPlace = loadLocal('so_place', null);
+
 export const state = {
   view: 'home', // 'home' | 'explore' | 'social' | 'cities' | 'app'
   socialSub: 'company', // 'company' | 'crews' | 'milestones'
@@ -160,71 +164,78 @@ export const state = {
   drawerOpen: false,
   device: detectDevice(),
   bannerDismissed: false,
-  citiesData: { goalRequests: 250, liveHubs: [], launchingNext: [] },
-  cityListings: {},
-  citySlug: loadLocal('so_city', 'omaha-ne'),
+  citiesData: { liveMarkets: [], comingSoon: [] },
+  directoryData: { default: [], byMarket: {}, byCity: {} },
+  selectedPlace: savedPlace?.confirmed ? savedPlace : DEFAULT_PLACE,
+  cityFormName: '',
+  cityFormState: '',
+  citySuggestMsg: '',
+  citySlug: marketSlugForPlace(savedPlace?.confirmed ? savedPlace : DEFAULT_PLACE),
   meetings: [],
   liveEvents: [],
   filteredByGuardrail: 0,
   listingStatus: [],
   feedLive: false,
-  pendingSubmissions: loadLocal('so_pending', SEED_PENDING_SUBMISSIONS),
-  lfc: loadLocal('so_lfc', SEED_LFC),
-  crews: SEED_CREWS,
-  milestones: SEED_MILESTONES,
-  inbox: loadLocal('so_inbox', SEED_INBOX),
+  pendingSubmissions: loadLocal('so_pending', []),
+  lfc: loadLocal('so_lfc', []),
+  inbox: loadLocal('so_inbox', []),
   votes: loadLocal('so_votes', {}),
-  savedIds: new Set(loadLocal('so_saved', ['sunday-espresso', 'gmfd5ci'])),
-  savedMap: new Map(), // id -> entry_id in cloud calendar when logged in
-  weeklyIds: new Set(loadLocal('so_weekly', ['gmfd5ci'])),
+  savedIds: new Set(loadLocal('so_saved', [])),
+  savedMap: new Map(),
+  weeklyIds: new Set(loadLocal('so_weekly', [])),
   joinedLfc: new Set(loadLocal('so_joined_lfc', [])),
-  goTogether: new Set(),
-  friendReqs: new Set(),
   cheered: {},
   digestInterests: new Set(['Nightlife', 'Coffee', 'Outdoors']),
   digestDay: 'Sunday morning',
-  faithEnabled: loadLocal('so_faith', false),
-  period: 'today', // 'today' | 'tomorrow' | 'weekend' | 'week'
+  // Privacy defaults strictly OFF until explicitly opted in by signed-in user
+  faithEnabled: false,
+  period: 'today', // 'today' | 'tonight' | 'tomorrow' | 'weekend' | 'date' | 'week'
+  selectedDate: '',
+  formatFilter: '', // '' | 'open' | 'wheelchair' | 'online' | 'spanish'
   category: 'all', // 'all' | 'social' | 'activity' | 'AA' | 'NA' | 'faith'
   search: '',
   limit: 12,
-  freeTonight: false,
-  discovery: true,
+  discovery: false,
   calAlerts: true,
-  homeGroup: loadLocal('so_home_group', 'Saturday Candlelight, Alano Club'),
-  visiting: false,
-  backupReviewer: true,
+  homeGroup: loadLocal('so_home_group', ''),
+  backupReviewer: false,
   orgVerified: false,
-  interestFilter: 'All',
-  activeThread: 'plan',
-  threads: {
-    plan: [
-      { who: 'Maya', text: 'Meet by the side parking lot door at 9:20?' },
-      { who: 'Dev', text: 'Count me in, wearing a navy jacket.' }
-    ],
-    dm: [
-      { who: 'Maya', text: 'Are you going to NYE Soul Orbit next week?' }
-    ]
-  },
+  // Live signed-in data (zero fictional defaults)
+  peopleList: [],
+  peopleSearch: '',
+  peopleLoaded: false,
+  activePersonId: null,
+  activeMessages: [],
+  crewsList: [],
+  crewsLoaded: false,
+  blockedList: [],
+  founderReports: [],
+  founderAppeals: [],
+  founderLoaded: false,
   modal: null, // 'city' | 'lfc' | 'fb' | 'auth' | 'legal'
   authTab: 'login', // 'login' | 'join' | 'reset'
   fbType: 'Feedback',
-  legalTab: 'privacy',
+  legalTab: 'privacy', // 'privacy' | 'guidelines' | 'story'
   session: null,
   user: null,
   membership: null,
   profile: null,
   safetyStatus: null,
-  profileDraft: loadLocal('so_profile_draft', {
+  profileDraft: {
+    handle: '',
     displayName: '',
-    city: 'Omaha',
+    city: '',
     bio: '',
-    discoverable: true,
+    interests: [],
+    discoverable: false,
+    showFounding: true,
+    showTester: true,
+    showOriginal: false,
     sobrietyDate: '',
+    displayMode: 'duration',
     sobrietyVisibility: 'private',
     sharingConfirmed: false
-  }),
-  citySearch: '',
+  },
   lfcPresetEvent: ''
 };
 
@@ -232,79 +243,108 @@ export function isFounder() {
   return Boolean(state.user && state.membership?.is_active && state.membership?.founder);
 }
 
+export function getCityContext() {
+  return resolveCityContext(state.selectedPlace);
+}
+
 export function getCity() {
-  return state.citiesData.liveHubs.find(c => c.slug === state.citySlug)
-    || state.citiesData.liveHubs[0]
-    || { slug: 'omaha-ne', name: 'Omaha, NE', short: 'Omaha', state: 'NE', timeZone: 'America/Chicago', tier: 'Flagship', plans: 500, freeTonight: 23, spot: 'Old Market' };
+  const ctx = getCityContext();
+  if (ctx.status === 'live') {
+    return {
+      slug: ctx.area.id,
+      name: `${ctx.place.name}, ${ctx.place.state}`,
+      short: ctx.place.name,
+      state: ctx.place.state,
+      timeZone: ctx.area.zone,
+      status: 'live'
+    };
+  }
+  const p = ctx.place || DEFAULT_PLACE;
+  return {
+    slug: marketSlugForPlace(p),
+    name: `${p.name}, ${p.state}`,
+    short: p.name,
+    state: p.state,
+    timeZone: p.zone || 'America/Chicago',
+    status: 'coming',
+    nearby: ctx.nearby
+  };
 }
 
 export function getCityDirectories(city = getCity()) {
-  const entry = state.cityListings[city.slug];
-  if (entry?.directories?.length) return entry.directories;
+  const dirs = state.directoryData;
+  if (city.status === 'live' && dirs.byMarket?.[city.slug]) {
+    return dirs.byMarket[city.slug];
+  }
+  const cityKey = `${String(city.state || '').toUpperCase()}|${String(city.short || '').toLowerCase()}`;
+  if (dirs.byCity?.[cityKey]) return dirs.byCity[cityKey];
+  if (dirs.default?.length) return dirs.default;
   return [
-    { label: 'Omaha AA', url: SOCIAL_LINKS.omahaAA },
-    { label: 'Eastern Nebraska NA', url: SOCIAL_LINKS.omahaNA },
+    { label: 'Find AA meetings', url: 'https://www.aa.org/find-aa' },
+    { label: 'Find NA meetings', url: 'https://www.na.org/meetingsearch/' },
     { label: 'SMART Recovery', url: SOCIAL_LINKS.smart },
     { label: 'Recovery Dharma', url: SOCIAL_LINKS.dharma }
   ];
 }
 
 export function allEvents() {
-  const city = getCity();
-  const isOmahaMetro = city.slug === 'omaha-ne' || city.slug === 'council-bluffs-ia';
+  const ctx = getCityContext();
+  if (ctx.status !== 'live') return [];
+
   const combined = [];
   const seen = new Set();
-
-  if (isOmahaMetro) {
-    for (const ev of state.liveEvents) {
-      if (!isStrictlySoberEvent(ev)) continue;
-      if (!seen.has(ev.id)) {
-        seen.add(ev.id);
-        combined.push(ev);
-      }
-    }
-    for (const ev of SEED_FEATURED_EVENTS) {
-      if (ev.kind === 'Faith' && !state.faithEnabled) continue;
-      if (!seen.has(ev.id)) {
-        const match = combined.find(x => x.title.toLowerCase() === ev.title.toLowerCase());
-        if (match) {
-          if (!match.img && ev.img) match.img = ev.img;
-          if (!match.going && ev.going) match.going = ev.going;
-          if (!match.lfc && ev.lfc) match.lfc = ev.lfc;
-          if (!match.friends && ev.friends) match.friends = ev.friends;
-        } else {
-          seen.add(ev.id);
-          combined.push({ ...ev, organizerReviewed: true });
-        }
-      }
-    }
-    return combined;
-  }
-
-  const cityEntry = state.cityListings[city.slug];
-  const cityEvents = Array.isArray(cityEntry?.events) ? cityEntry.events : [];
-  for (const ev of cityEvents) {
-    if (ev.kind === 'Faith' && !state.faithEnabled) continue;
+  for (const ev of state.liveEvents) {
+    if (ev.marketId && ev.marketId !== ctx.area.id) continue;
     if (!isStrictlySoberEvent(ev)) continue;
     if (!seen.has(ev.id)) {
       seen.add(ev.id);
       combined.push(ev);
     }
   }
+  for (const ev of REAL_OMAHA_FALLBACK_EVENTS) {
+    if (!seen.has(ev.id)) {
+      const match = combined.find(x => x.title.toLowerCase() === ev.title.toLowerCase());
+      if (match) {
+        if (!match.img && ev.img) match.img = ev.img;
+      } else {
+        seen.add(ev.id);
+        combined.push(ev);
+      }
+    }
+  }
   return combined;
 }
 
+function matchesFormat(formats, filter) {
+  if (!filter) return true;
+  const text = (formats || []).join(' ').toLowerCase();
+  if (filter === 'open') return text.includes('open') || text.includes('newcomer') || text.includes('beginner');
+  if (filter === 'wheelchair') return text.includes('wheelchair') || text.includes('accessible');
+  if (filter === 'online') return text.includes('online') || text.includes('virtual') || text.includes('zoom');
+  if (filter === 'spanish') return text.includes('spanish') || text.includes('espanol');
+  return true;
+}
+
 export function filteredSchedule() {
+  const ctx = getCityContext();
+  if (ctx.status !== 'live') return [];
+
   const city = getCity();
   const now = localNowParts(city.timeZone);
   const q = state.search.trim().toLowerCase();
   const items = [];
+  const targetDate = state.period === 'date' && state.selectedDate ? state.selectedDate : now.isoDate;
+  const tomorrowIso = shiftIsoDate(now.isoDate, 1);
 
   for (const ev of allEvents()) {
-    const cat = ev.kind === 'Faith' ? 'faith' : ev.kind === 'Activity' ? 'activity' : 'social';
-    if (cat === 'faith' && !state.faithEnabled) continue;
+    const cat = ev.kind === 'Activity' ? 'activity' : 'social';
     if (state.category === 'AA' || state.category === 'NA') continue;
     if (state.category !== 'all' && state.category !== cat) continue;
+    if (state.formatFilter) continue;
+    if (state.period === 'date' && state.selectedDate && ev.date) {
+      const endDate = ev.endDate || ev.date;
+      if (!(ev.date <= state.selectedDate && endDate >= state.selectedDate)) continue;
+    }
     if (q && !`${ev.title} ${ev.place} ${ev.city} ${ev.note} ${ev.social}`.toLowerCase().includes(q)) continue;
     items.push({
       id: ev.id,
@@ -320,39 +360,53 @@ export function filteredSchedule() {
       time: ev.time,
       note: ev.note,
       source: ev.source,
+      checked: ev.checked,
       url: ev.url,
-      img: ev.img || '',
-      going: ev.going || 12,
-      lfc: ev.lfc || 2,
-      friends: ev.friends || []
+      img: ev.img || ''
     });
   }
 
-  const showOmahaMeetings = city.slug === 'omaha-ne' || city.slug === 'council-bluffs-ia';
-  if (showOmahaMeetings && (state.category === 'all' || state.category === 'AA' || state.category === 'NA')) {
+  if (state.category === 'all' || state.category === 'AA' || state.category === 'NA') {
     const todayIdx = now.dayIdx;
     const tomorrowIdx = (todayIdx + 1) % 7;
+    const dateIdx = dayIndexFromIso(targetDate);
     for (const m of state.meetings) {
       if (state.category === 'AA' && m.kind !== 'AA') continue;
       if (state.category === 'NA' && m.kind !== 'NA') continue;
-      if (city.slug === 'council-bluffs-ia' && m.city !== 'Council Bluffs') continue;
-      if (state.period === 'today' && m.day !== todayIdx) continue;
-      if (state.period === 'tomorrow' && m.day !== tomorrowIdx) continue;
-      if (state.period === 'weekend' && m.day !== 0 && m.day !== 5 && m.day !== 6) continue;
-      if (q && !`${m.title} ${m.place} ${m.address} ${m.city} ${m.formats.join(' ')} ${m.kind}`.toLowerCase().includes(q)) continue;
+      if (city.short.toLowerCase() === 'council bluffs' && m.city !== 'Council Bluffs') continue;
+      if (!matchesFormat(m.formats, state.formatFilter)) continue;
+
+      let displayDate = now.isoDate;
+      if (state.period === 'today') {
+        if (m.day !== todayIdx) continue;
+      } else if (state.period === 'tonight') {
+        if (m.day !== todayIdx) continue;
+        if (m.time < (now.hhmm > '17:00' ? now.hhmm : '17:00')) continue;
+      } else if (state.period === 'tomorrow') {
+        if (m.day !== tomorrowIdx) continue;
+        displayDate = tomorrowIso;
+      } else if (state.period === 'weekend') {
+        if (m.day !== 0 && m.day !== 5 && m.day !== 6) continue;
+        if (m.day === 5 && m.time < '17:00') continue;
+      } else if (state.period === 'date' && state.selectedDate) {
+        if (m.day !== dateIdx) continue;
+        displayDate = state.selectedDate;
+      }
+
+      if (q && !`${m.title} ${m.place} ${m.address} ${m.city} ${(m.formats || []).join(' ')} ${m.kind}`.toLowerCase().includes(q)) continue;
       items.push({
         id: m.id,
         type: 'meeting',
         cat: m.kind,
-        tag: `${m.kind}${m.formats[0] ? ` · ${m.formats[0]}` : ''}`,
+        tag: `${m.kind}${m.formats?.[0] ? ` · ${m.formats[0]}` : ''}`,
         title: m.title,
         when: `${m.dayName}, ${formatTime12(m.time)}`,
         place: m.place,
         address: m.address,
         city: m.city,
-        date: now.isoDate,
+        date: displayDate,
         time: m.time,
-        formats: m.formats,
+        formats: m.formats || [],
         source: m.source,
         url: m.url
       });
@@ -362,27 +416,35 @@ export function filteredSchedule() {
   return items;
 }
 
-export function getHeroHighlights(city) {
-  const priority = ['omaha alcathon', 'nye soul orbit', 'sunday espresso & mocktails', 'saturday candlelight'];
+export function getHeroHighlights() {
+  const ctx = getCityContext();
+  if (ctx.status !== 'live') return [];
   const evs = allEvents().map(ev => ({
     id: ev.id,
     type: 'event',
-    cat: ev.kind === 'Faith' ? 'faith' : ev.kind === 'Activity' ? 'activity' : 'social',
+    cat: ev.kind === 'Activity' ? 'activity' : 'social',
     tag: ev.social || ev.kind,
     title: ev.title,
     when: ev.date ? `${formatShortDate(ev.date)}${ev.time ? `, ${formatTime12(ev.time)}` : ''}` : 'Upcoming',
-    going: ev.going || 12,
-    lfc: ev.lfc || 2
+    place: ev.place
   }));
-  evs.sort((a, b) => {
-    const ai = priority.findIndex(k => a.title.toLowerCase().includes(k));
-    const bi = priority.findIndex(k => b.title.toLowerCase().includes(k));
-    return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi);
-  });
   const picks = evs.slice(0, 3);
-  if (picks.length < 3 && (city.slug === 'omaha-ne' || city.slug === 'council-bluffs-ia')) {
-    const nextMt = filteredSchedule().find(x => x.type === 'meeting');
-    if (nextMt) picks.push({ ...nextMt, going: 11, lfc: 3 });
+  if (picks.length < 3) {
+    const now = localNowParts(ctx.area.zone);
+    const upcoming = state.meetings
+      .filter(m => m.day === now.dayIdx && m.time >= now.hhmm)
+      .slice(0, 3 - picks.length);
+    for (const m of upcoming) {
+      picks.push({
+        id: m.id,
+        type: 'meeting',
+        cat: m.kind,
+        tag: `${m.kind}${m.formats?.[0] ? ` · ${m.formats[0]}` : ''}`,
+        title: m.title,
+        when: `${m.dayName}, ${formatTime12(m.time)}`,
+        place: m.place
+      });
+    }
   }
   return picks.slice(0, 3);
 }

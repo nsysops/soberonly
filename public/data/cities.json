@@ -1,24 +1,27 @@
 {
-  "goalRequests": 250,
-  "liveHubs": [
-    { "slug": "omaha-ne", "name": "Omaha, NE", "short": "Omaha", "state": "NE", "timeZone": "America/Chicago", "lat": 41.2565, "lng": -95.9345, "tier": "Flagship", "plans": 502, "freeTonight": 23, "spot": "Old Market" },
-    { "slug": "council-bluffs-ia", "name": "Council Bluffs, IA", "short": "Council Bluffs", "state": "IA", "timeZone": "America/Chicago", "lat": 41.2619, "lng": -95.8608, "tier": "Live", "plans": 31, "freeTonight": 6, "spot": "Downtown" },
-    { "slug": "lincoln-ne", "name": "Lincoln, NE", "short": "Lincoln", "state": "NE", "timeZone": "America/Chicago", "lat": 40.8136, "lng": -96.7026, "tier": "Live", "plans": 48, "freeTonight": 9, "spot": "Haymarket" },
-    { "slug": "des-moines-ia", "name": "Des Moines, IA", "short": "Des Moines", "state": "IA", "timeZone": "America/Chicago", "lat": 41.5868, "lng": -93.625, "tier": "Live", "plans": 39, "freeTonight": 7, "spot": "East Village" },
-    { "slug": "kansas-city-mo", "name": "Kansas City, MO", "short": "Kansas City", "state": "MO", "timeZone": "America/Chicago", "lat": 39.0997, "lng": -94.5786, "tier": "Live", "plans": 64, "freeTonight": 12, "spot": "Crossroads" },
-    { "slug": "chicago-il", "name": "Chicago, IL", "short": "Chicago", "state": "IL", "timeZone": "America/Chicago", "lat": 41.8781, "lng": -87.6298, "tier": "Live", "plans": 118, "freeTonight": 31, "spot": "West Loop" },
-    { "slug": "minneapolis-mn", "name": "Minneapolis, MN", "short": "Minneapolis", "state": "MN", "timeZone": "America/Chicago", "lat": 44.9778, "lng": -93.265, "tier": "Live", "plans": 72, "freeTonight": 14, "spot": "North Loop" },
-    { "slug": "denver-co", "name": "Denver, CO", "short": "Denver", "state": "CO", "timeZone": "America/Denver", "lat": 39.7392, "lng": -104.9903, "tier": "Live", "plans": 81, "freeTonight": 17, "spot": "RiNo" },
-    { "slug": "new-york-ny", "name": "New York, NY", "short": "New York", "state": "NY", "timeZone": "America/New_York", "lat": 40.7128, "lng": -74.006, "tier": "Live", "plans": 156, "freeTonight": 42, "spot": "Williamsburg" },
-    { "slug": "phoenix-az", "name": "Phoenix, AZ", "short": "Phoenix", "state": "AZ", "timeZone": "America/Phoenix", "lat": 33.4484, "lng": -112.074, "tier": "Live", "plans": 58, "freeTonight": 11, "spot": "Roosevelt Row" },
-    { "slug": "los-angeles-ca", "name": "Los Angeles, CA", "short": "Los Angeles", "state": "CA", "timeZone": "America/Los_Angeles", "lat": 34.0522, "lng": -118.2437, "tier": "Live", "plans": 134, "freeTonight": 36, "spot": "Silver Lake" }
+  "liveMarkets": [
+    {
+      "id": "omaha-ne",
+      "name": "Omaha",
+      "state": "NE",
+      "display": "Omaha, NE",
+      "timeZone": "America/Chicago",
+      "tier": "Live",
+      "covers": "Omaha, Council Bluffs IA, Bellevue, Papillion, Ralston, La Vista, Gretna, Blair, Fremont, Bennington, Ashland"
+    }
   ],
-  "launchingNext": [
-    { "slug": "austin-tx", "name": "Austin, TX", "votes": 212 },
-    { "slug": "nashville-tn", "name": "Nashville, TN", "votes": 174 },
-    { "slug": "seattle-wa", "name": "Seattle, WA", "votes": 141 },
-    { "slug": "atlanta-ga", "name": "Atlanta, GA", "votes": 118 },
-    { "slug": "dallas-tx", "name": "Dallas, TX", "votes": 96 },
-    { "slug": "tulsa-ok", "name": "Tulsa, OK", "votes": 57 }
+  "comingSoon": [
+    { "slug": "lincoln-ne", "name": "Lincoln", "state": "NE" },
+    { "slug": "des-moines-ia", "name": "Des Moines", "state": "IA" },
+    { "slug": "kansas-city-mo", "name": "Kansas City", "state": "MO" },
+    { "slug": "chicago-il", "name": "Chicago", "state": "IL" },
+    { "slug": "minneapolis-mn", "name": "Minneapolis", "state": "MN" },
+    { "slug": "denver-co", "name": "Denver", "state": "CO" },
+    { "slug": "new-york-ny", "name": "New York", "state": "NY" },
+    { "slug": "phoenix-az", "name": "Phoenix", "state": "AZ" },
+    { "slug": "los-angeles-ca", "name": "Los Angeles", "state": "CA" },
+    { "slug": "austin-tx", "name": "Austin", "state": "TX" },
+    { "slug": "nashville-tn", "name": "Nashville", "state": "TN" },
+    { "slug": "seattle-wa", "name": "Seattle", "state": "WA" }
   ]
 }

@@ -1,4 +1,5 @@
 import { SOCIAL_LINKS } from '../config.js';
+import { US_STATES } from '../markets.js';
 import {
   state,
   logoSvg,
@@ -51,7 +52,7 @@ export function renderFooter() {
     <div class="container footer-grid">
       <div class="footer-col footer-brand">
         <div class="row-gap">${logoSvg(24, '#FF5A2C', '#121318')}<strong style="font-style:italic;font-size:18px;margin:0">SoberOnly</strong></div>
-        <p class="text-sm" style="max-width:280px">The strictly sober social network. Started in Omaha, expanding nationwide.</p>
+        <p class="text-sm" style="max-width:280px">The strictly sober social network. Started in Omaha, expanding city by city.</p>
         <a href="mailto:${SOCIAL_LINKS.email}" class="muted">${SOCIAL_LINKS.email}</a>
       </div>
       <div class="footer-col">
@@ -67,6 +68,7 @@ export function renderFooter() {
       </div>
       <div class="footer-col">
         <strong>Help &amp; Legal</strong>
+        <button data-legal-open="story">Our story</button>
         <button data-fb-open="Feedback">Feedback</button>
         <button data-fb-open="Bug report">Report a bug</button>
         <button data-legal-open="privacy">Privacy</button>
@@ -101,7 +103,7 @@ export function renderBottomNav() {
 export function renderDrawer() {
   if (!state.drawerOpen) return '';
   const displayName = state.profile?.display_name || (state.user?.email ? state.user.email.split('@')[0] : 'Member');
-  const openCount = state.pendingSubmissions.length + state.inbox.filter(i => !i.done).length;
+  const openCount = state.founderReports.length + state.founderAppeals.length + state.pendingSubmissions.length;
   return `<div class="drawer-backdrop" data-close-drawer-backdrop>
     <aside class="drawer-panel" role="dialog" aria-modal="true" aria-label="Menu">
       <div class="drawer-head">
@@ -135,22 +137,21 @@ export function renderDrawer() {
           <button class="drawer-item ${state.view === 'social' && state.socialSub === 'company' ? 'active' : ''}" data-view="social" data-sub="company"><span>Looking for company</span></button>
           <button class="drawer-item ${state.view === 'social' && state.socialSub === 'crews' ? 'active' : ''}" data-view="social" data-sub="crews"><span>Crews</span></button>
           <button class="drawer-item ${state.view === 'social' && state.socialSub === 'milestones' ? 'active' : ''}" data-view="social" data-sub="milestones"><span>Milestones</span></button>
-          <button class="drawer-item ${state.view === 'cities' ? 'active' : ''}" data-view="cities"><span>Cities</span><span class="pill pill-soft">${state.citiesData.liveHubs.length} live</span></button>
+          <button class="drawer-item ${state.view === 'cities' ? 'active' : ''}" data-view="cities"><span>Cities</span><span class="pill pill-mint">Omaha live</span></button>
         </div>
 
         <div class="drawer-group">
           <p class="drawer-group-label">Shortcuts</p>
           <button class="drawer-item" data-view="app" data-sub="contribute"><span>Submit an event</span></button>
-          <button class="drawer-item" data-view="app" data-sub="contribute" data-scroll="digest-section"><span>Weekly digest</span></button>
           <button class="drawer-item" data-view="app" data-sub="people"><span>People &amp; Chat</span></button>
           <button class="drawer-item" data-view="app" data-sub="profile"><span>Profile &amp; Privacy</span></button>
           ${isFounder() ? `<button class="drawer-item" data-view="app" data-sub="founder"><span>Founder Desk</span><span class="pill pill-amber">${openCount}</span></button>` : ''}
-          <button class="drawer-item" data-go-download><span>Mobile apps beta</span></button>
           <a class="drawer-item" href="${SOCIAL_LINKS.facebook}" target="_blank" rel="noopener noreferrer"><span>Facebook community</span></a>
         </div>
 
         <div class="drawer-group">
-          <p class="drawer-group-label">Support</p>
+          <p class="drawer-group-label">About &amp; Support</p>
+          <button class="drawer-item" data-drawer-legal="story"><span>Our story</span></button>
           <button class="drawer-item" data-drawer-fb="Feedback"><span>Send feedback</span></button>
           <button class="drawer-item" data-drawer-fb="Bug report"><span>Report a bug</span></button>
           <button class="drawer-item" data-drawer-fb="City request"><span>Request a city</span></button>
@@ -167,41 +168,43 @@ export function renderModal() {
   const closeBtn = `<button class="icon-close" data-close-modal aria-label="Close modal">×</button>`;
 
   if (state.modal === 'city') {
-    const q = state.citySearch.trim().toLowerCase();
-    const live = state.citiesData.liveHubs.filter(h => !q || h.name.toLowerCase().includes(q));
-    const next = state.citiesData.launchingNext.filter(n => !q || n.name.toLowerCase().includes(q));
+    const comingSoon = state.citiesData.comingSoon || [];
     return `<div class="modal-backdrop" data-backdrop>
       <div class="modal-card wide" role="dialog" aria-modal="true">
         <div class="modal-head">
-          <div><p class="eyebrow eyebrow-sun">Nationwide city framework</p><h2 class="tight" style="font-size:24px;font-weight:800;margin-top:4px">Choose your city</h2></div>
+          <div><p class="eyebrow eyebrow-sun">U.S. city picker</p><h2 class="tight" style="font-size:24px;font-weight:800;margin-top:4px">Choose your city</h2></div>
           ${closeBtn}
         </div>
         <div class="modal-body">
-          <div class="row-gap">
-            <input class="input input-paper" id="city-search-input" type="search" value="${escapeHtml(state.citySearch)}" placeholder="Search any U.S. city" style="flex:1" />
-            <button class="btn btn-ink" data-use-location>Use my location</button>
-          </div>
-          <p class="eyebrow" style="color:var(--ink-3)">Live hubs</p>
-          <div class="grid-2">
-            ${live.map(h => `<button class="hub-btn ${h.slug === state.citySlug ? 'active' : ''}" data-pick-city="${h.slug}">
-              <div class="row-between"><strong>${escapeHtml(h.name)}</strong>${h.tier === 'Flagship' ? `<span class="pill pill-sun">Flagship</span>` : ''}</div>
-              <small>${h.plans} plans, ${h.freeTonight} free tonight</small>
-            </button>`).join('')}
-          </div>
-          <p class="eyebrow" style="color:var(--ink-3);margin-top:6px">Launching next</p>
-          <div class="stack-sm">
-            ${next.map(n => {
-              const voted = Boolean(state.votes[n.slug]);
-              const count = n.votes + (voted ? 1 : 0);
-              const pct = Math.min(100, Math.round((count / state.citiesData.goalRequests) * 100));
-              return `<div class="card" style="padding:14px;flex-direction:row;align-items:center;gap:12px">
-                <div style="flex:1;min-width:0">
-                  <div class="meta-row"><strong>${escapeHtml(n.name)}</strong><span class="muted">${count} of ${state.citiesData.goalRequests}</span></div>
-                  <div class="progress" style="margin-top:6px"><span style="width:${pct}%"></span></div>
-                </div>
-                <button class="btn btn-sm ${voted ? 'btn-mint' : 'btn-ink'}" data-vote-city="${escapeHtml(n.slug)}">${voted ? 'Requested' : 'Request'}</button>
-              </div>`;
-            }).join('')}
+          <form id="modal-city-form" class="stack-sm">
+            <div class="grid-2">
+              <label class="field">City
+                <input class="input input-paper" id="modal-city-name" list="modal-us-cities" autocomplete="off" required maxlength="74" value="${escapeHtml(state.cityFormName || '')}" placeholder="Start typing any U.S. city" />
+                <datalist id="modal-us-cities"></datalist>
+              </label>
+              <label class="field">State
+                <select class="select" id="modal-city-state" required>
+                  <option value="">Select state</option>
+                  ${US_STATES.map(s => `<option value="${s}" ${state.cityFormState === s ? 'selected' : ''}>${s}</option>`).join('')}
+                </select>
+              </label>
+            </div>
+            <div class="row-gap">
+              <button type="submit" class="btn btn-sun btn-sm">Confirm city</button>
+              <button type="button" class="btn btn-outline btn-sm" data-suggest-city>Suggest my city</button>
+            </div>
+            ${state.citySuggestMsg ? `<p class="muted" role="status">${escapeHtml(state.citySuggestMsg)}</p>` : '<p class="muted">Optional location suggestion stays on your device only.</p>'}
+          </form>
+
+          <p class="eyebrow" style="color:var(--ink-3);margin-top:4px">Live now</p>
+          <button class="hub-btn ${getCity().status === 'live' ? 'active' : ''}" data-pick-place="Omaha|NE" style="width:100%">
+            <div class="row-between"><strong>Omaha metro, NE &amp; Council Bluffs, IA</strong><span class="pill pill-mint">Live</span></div>
+            <small>500 verified AA and NA meetings plus live sober event updates</small>
+          </button>
+
+          <p class="eyebrow" style="color:var(--ink-3);margin-top:6px">Coming soon</p>
+          <div class="chips">
+            ${comingSoon.slice(0, 8).map(c => `<button class="chip" data-pick-place="${escapeHtml(c.name)}|${escapeHtml(c.state)}">${escapeHtml(c.name)}, ${escapeHtml(c.state)}</button>`).join('')}
           </div>
         </div>
       </div>
@@ -213,7 +216,7 @@ export function renderModal() {
     return `<div class="modal-backdrop" data-backdrop>
       <div class="modal-card" role="dialog" aria-modal="true">
         <div class="modal-head">
-          <div><h2 class="tight" style="font-size:20px;font-weight:800">I am looking for company</h2><p class="muted">Post for sober locals in ${escapeHtml(getCity().short)}.</p></div>
+          <div><h2 class="tight" style="font-size:20px;font-weight:800">I am looking for company</h2><p class="muted">Draft a plan note for ${escapeHtml(getCity().short)}.</p></div>
           ${closeBtn}
         </div>
         <form class="modal-body" id="lfc-form">
@@ -228,10 +231,10 @@ export function renderModal() {
             <label class="field">Group size
               <select class="select" id="lfc-size"><option value="2">Just one person</option><option value="4" selected>Up to 4</option><option value="6">Up to 6</option></select>
             </label>
-            <label class="field">Your first name<input class="input input-paper" id="lfc-name" required value="${escapeHtml(state.profile?.display_name || '')}" placeholder="Example: Alex" /></label>
+            <label class="field">Your first name<input class="input input-paper" id="lfc-name" required value="${escapeHtml(state.profile?.display_name || '')}" placeholder="Your name" /></label>
           </div>
-          <p class="muted">Every plan must be strictly alcohol free. Posts expire automatically after the plan ends.</p>
-          <button type="submit" class="btn btn-sky btn-block">Post to Looking for company</button>
+          <p class="muted">Every plan must be strictly alcohol free.</p>
+          <button type="submit" class="btn btn-sky btn-block">Save draft post</button>
         </form>
       </div>
     </div>`;
@@ -253,8 +256,8 @@ export function renderModal() {
           </div>
           <label class="field">Details<textarea class="textarea input-paper" id="fb-text" rows="4" required placeholder="Share your idea, bug, city, or listing update"></textarea></label>
           <div class="meta-row" style="padding:10px 12px;border-radius:12px;background:var(--paper);border:1px solid var(--line)">
-            <span class="muted">Attached automatically</span>
-            <strong style="font-size:12px">${escapeHtml(city.short)}, ${escapeHtml(state.device)}</strong>
+            <span class="muted">Context</span>
+            <strong style="font-size:12px">${escapeHtml(city.name)}, ${escapeHtml(state.device)}</strong>
           </div>
           <button type="submit" class="btn btn-sun btn-block">Send to review team</button>
         </form>
@@ -290,25 +293,30 @@ export function renderModal() {
   }
 
   if (state.modal === 'legal') {
-    const isPriv = state.legalTab === 'privacy';
+    const tab = state.legalTab;
     return `<div class="modal-backdrop" data-backdrop>
       <div class="modal-card wide" role="dialog" aria-modal="true">
         <div class="modal-head">
           <div class="chips">
-            <button class="chip ${isPriv ? 'active-ink' : ''}" data-legal-tab="privacy">Privacy notice</button>
-            <button class="chip ${!isPriv ? 'active-ink' : ''}" data-legal-tab="guidelines">Community guidelines</button>
+            <button class="chip ${tab === 'story' ? 'active-ink' : ''}" data-legal-tab="story">Our story</button>
+            <button class="chip ${tab === 'privacy' ? 'active-ink' : ''}" data-legal-tab="privacy">Privacy notice</button>
+            <button class="chip ${tab === 'guidelines' ? 'active-ink' : ''}" data-legal-tab="guidelines">Community guidelines</button>
           </div>
           ${closeBtn}
         </div>
         <div class="modal-body text-sm" style="line-height:1.6">
-          ${isPriv ? `
-            <p>SoberOnly uses encrypted cloud storage for accounts, profiles, calendars, crews, and moderation, and secure transactional email for account alerts and weekly digests.</p>
-            <p>Your Home Group and My Calendar remain private. You control whether Discovery is turned on, and you can export or request deletion of your account inside Profile &amp; Privacy anytime.</p>
-            <p>Location lookups for nearest city run only in your browser when you click Use my location. No GPS history is stored.</p>
+          ${tab === 'story' ? `
+            <p><strong>I started SoberOnly in Omaha to answer two questions that come up after a meeting:</strong> Who can I call? What can we go do tonight?</p>
+            <p>Adults living sober deserve an easy way to build real friendships, make plans, and feel part of their city. Someone should find a useful thing to do on the first visit.</p>
+            <p>SoberOnly works alongside existing recovery groups and links directly to their official information. It is independent and does not run those programs or provide treatment. People of every background are welcome.</p>
+          ` : tab === 'privacy' ? `
+            <p>SoberOnly uses encrypted cloud storage for accounts, profiles, calendars, crews, and moderation, and secure transactional email for account alerts and resets.</p>
+            <p>Discovery starts off. Your Home Group, saved calendar, and sobriety date remain private unless you explicitly choose to share your sobriety date. You can export your data or request account deletion inside Profile &amp; Privacy anytime.</p>
+            <p>Optional city suggestions run only on your device when you click Suggest my city. No coordinates are stored or sent to any server.</p>
           ` : `
             <p><strong>1. Strictly alcohol free.</strong> Every event, hangout, and submission must be free of alcohol, bars, breweries, and BYOB.</p>
             <p><strong>2. Respect recovery and anonymity.</strong> Never share someone else's attendance, sober date, or story without permission.</p>
-            <p><strong>3. Be welcoming and safe.</strong> Adults 18+ only. Use Report and Block if anyone crosses a boundary.</p>
+            <p><strong>3. Be welcoming and safe.</strong> Adults 18+ only. Use Report and Block if anyone crosses a boundary. Reports are reviewed manually and are not monitored for emergencies.</p>
           `}
         </div>
       </div>

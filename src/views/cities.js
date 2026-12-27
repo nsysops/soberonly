@@ -1,57 +1,88 @@
-import { state, escapeHtml, getCity } from '../state.js';
+import { US_STATES } from '../markets.js';
+import { state, escapeHtml, getCity, getCityContext, getCityDirectories } from '../state.js';
 
 export function renderCities() {
+  const ctx = getCityContext();
   const city = getCity();
+  const isLive = ctx.status === 'live';
+  const directories = getCityDirectories(city);
+  const comingSoon = state.citiesData.comingSoon || [];
+
   return `
   <section class="section" style="padding-top:28px">
     <div class="container stack-md">
       <div class="section-head" style="margin-bottom:4px">
         <div>
-          <p class="eyebrow eyebrow-sun">Started in Omaha. Expanding nationwide.</p>
-          <h1 class="h2" style="font-size:clamp(26px, 3.4vw, 38px)">Your city, or the next one you visit.</h1>
-          <p class="lead">Every city runs its own AA, NA, and strictly sober event feeds automatically. New hubs unlock as requests hit ${state.citiesData.goalRequests}.</p>
+          <p class="eyebrow eyebrow-sun">Started in Omaha. Expanding city by city.</p>
+          <h1 class="h2" style="font-size:clamp(26px, 3.4vw, 38px)">Choose your city.</h1>
+          <p class="lead">Search any U.S. city and state using our on-device directory. Your coordinates are never stored or sent to any server.</p>
+        </div>
+        <button class="btn btn-ink btn-sm" data-fb-open="City request">Request a city</button>
+      </div>
+
+      <form id="city-picker-form" class="card stack-sm" style="padding:20px">
+        <div class="grid-2">
+          <label class="field">City
+            <input class="input" id="city-input-name" list="us-city-choices" autocomplete="off" required maxlength="74" value="${escapeHtml(state.cityFormName || '')}" placeholder="Start typing a city (e.g. Lincoln, Chicago, Los Angeles)" />
+            <datalist id="us-city-choices"></datalist>
+          </label>
+          <label class="field">State or territory
+            <select class="select" id="city-input-state" required>
+              <option value="">Select state</option>
+              ${US_STATES.map(s => `<option value="${s}" ${state.cityFormState === s ? 'selected' : ''}>${s}</option>`).join('')}
+            </select>
+          </label>
         </div>
         <div class="row-gap">
-          <button class="btn btn-outline btn-sm" data-use-location>Use my location</button>
-          <button class="btn btn-ink btn-sm" data-fb-open="City request">Request your city</button>
+          <button type="submit" class="btn btn-sun btn-sm">Set city</button>
+          <button type="button" class="btn btn-outline btn-sm" data-suggest-city>Suggest my city</button>
+          <button type="button" class="btn btn-soft btn-sm" data-pick-place="Omaha|NE">Use Omaha metro (Live)</button>
         </div>
-      </div>
+        ${state.citySuggestMsg ? `<p class="muted" role="status">${escapeHtml(state.citySuggestMsg)}</p>` : '<p class="muted">Optional location lookup runs locally in your browser only.</p>'}
+      </form>
 
-      <div class="card" style="${state.visiting ? 'background:var(--sky);color:#fff;border-color:var(--sky)' : ''}">
+      <div class="card" style="${isLive ? 'background:var(--mint-soft);border-color:#9fd3bc' : 'background:var(--paper)'}">
         <div class="row-between">
-          <div style="max-width:600px">
-            <p class="eyebrow" style="color:${state.visiting ? 'var(--gold)' : 'var(--sky)'}">Visiting broadcast</p>
-            <h2 class="tight" style="font-size:20px;font-weight:800;margin-top:4px">${state.visiting ? `Sober locals in ${escapeHtml(city.short)} know you are visiting` : `Visiting ${escapeHtml(city.short)} soon?`}</h2>
-            <p style="font-size:13px;margin-top:4px;color:${state.visiting ? 'rgba(255,255,255,0.88)' : 'var(--ink-2)'}">Let locals and city hosts know you are in town for coffee, a meeting, or a hangout. No GPS tracking.</p>
+          <div>
+            <p class="eyebrow" style="color:${isLive ? 'var(--mint)' : 'var(--sun)'}">${isLive ? 'Live service area' : 'Coming soon'}</p>
+            <h2 class="tight" style="font-size:21px;font-weight:800;margin-top:4px">${escapeHtml(city.name)}</h2>
+            <p class="text-sm" style="margin-top:4px">${isLive
+              ? 'Full local schedule covering Omaha, Council Bluffs IA, Bellevue, Papillion, Ralston, La Vista, Gretna, Blair, Fremont, Bennington, and Ashland.'
+              : 'Not live yet. We do not display Omaha events in unsupported cities. Official recovery directories are linked below.'}</p>
           </div>
-          <input type="checkbox" class="switch" id="visiting-toggle" ${state.visiting ? 'checked' : ''} />
+          ${isLive
+            ? `<button class="btn btn-mint btn-sm" data-view="explore">Explore ${escapeHtml(city.short)}</button>`
+            : `<button class="btn btn-ink btn-sm" data-fb-open="City request">Request ${escapeHtml(city.short)}</button>`}
         </div>
+        ${!isLive && city.nearby ? `
+          <div style="margin-top:8px;padding-top:10px;border-top:1px solid var(--line)" class="row-between">
+            <span class="text-sm">Nearby live area: <strong>${escapeHtml(city.nearby.name)}, ${escapeHtml(city.nearby.state)}</strong> (~${city.nearby.miles} miles away)</span>
+            <button class="btn btn-outline btn-sm" data-pick-place="${escapeHtml(city.nearby.name)}|${escapeHtml(city.nearby.state)}">Browse ${escapeHtml(city.nearby.name)}</button>
+          </div>
+        ` : ''}
+      </div>
+
+      <div class="recovery-strip" style="margin-top:0">
+        <strong>${escapeHtml(city.short)} recovery directories:</strong>
+        ${directories.map(d => `<a href="${escapeHtml(d.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(d.label)}</a>`).join('')}
       </div>
 
       <div>
-        <p class="eyebrow" style="color:var(--ink-3);margin-bottom:10px">Live hubs (${state.citiesData.liveHubs.length})</p>
-        <div class="grid-hubs">
-          ${state.citiesData.liveHubs.map(h => `<button class="hub-btn ${h.slug === city.slug ? 'active' : ''}" data-pick-city="${h.slug}">
-            <strong style="font-size:14px">${escapeHtml(h.short)}</strong>
-            <small>${h.slug === 'omaha-ne' ? `${state.meetings.length}+ plans` : `${h.plans} plans`}</small>
-          </button>`).join('')}
-        </div>
-      </div>
-
-      <div>
-        <p class="eyebrow" style="color:var(--ink-3);margin-bottom:10px">Launching next (goal ${state.citiesData.goalRequests})</p>
+        <p class="eyebrow" style="color:var(--ink-3);margin-bottom:10px">Future cities to request</p>
         <div class="grid-3">
-          ${state.citiesData.launchingNext.map(n => {
+          ${comingSoon.map(n => {
             const voted = Boolean(state.votes[n.slug]);
-            const count = n.votes + (voted ? 1 : 0);
-            const pct = Math.min(100, Math.round((count / state.citiesData.goalRequests) * 100));
             return `<div class="card">
               <div class="row-between">
-                <strong style="font-size:15px">${escapeHtml(n.name)}</strong>
-                <button class="btn btn-sm ${voted ? 'btn-mint' : 'btn-ink'}" data-vote-city="${escapeHtml(n.slug)}">${voted ? 'Requested' : 'Request'}</button>
+                <div>
+                  <strong style="font-size:15px">${escapeHtml(n.name)}, ${escapeHtml(n.state)}</strong>
+                  <p class="muted">Coming soon</p>
+                </div>
+                <div class="row-gap">
+                  <button class="btn btn-sm btn-outline" data-pick-place="${escapeHtml(n.name)}|${escapeHtml(n.state)}">View</button>
+                  <button class="btn btn-sm ${voted ? 'btn-mint' : 'btn-ink'}" data-vote-city="${escapeHtml(n.slug)}">${voted ? 'Requested' : 'Request'}</button>
+                </div>
               </div>
-              <div class="progress"><span style="width:${pct}%"></span></div>
-              <p class="muted">${count} of ${state.citiesData.goalRequests} requests to launch</p>
             </div>`;
           }).join('')}
         </div>
