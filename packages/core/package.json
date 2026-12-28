@@ -1,0 +1,34 @@
+{
+  "name": "@soberonly/core",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "main": "./src/index.js",
+  "types": "./src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./schedule": {
+      "types": "./src/schedule.d.ts",
+      "default": "./src/schedule.js"
+    },
+    "./calendar-sync": {
+      "types": "./src/calendar-sync.d.ts",
+      "default": "./src/calendar-sync.js"
+    },
+    "./markets": {
+      "types": "./src/markets.d.ts",
+      "default": "./src/markets.js"
+    },
+    "./guardrails-client": {
+      "types": "./src/guardrails-client.d.ts",
+      "default": "./src/guardrails-client.js"
+    },
+    "./config": {
+      "types": "./src/config.d.ts",
+      "default": "./src/config.js"
+    }
+  }
+}
