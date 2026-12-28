@@ -1,0 +1,26 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": [
+          "REPLACE_WITH_APPLE_TEAM_ID.com.soberonly.app"
+        ],
+        "components": [
+          {
+            "/": "/app",
+            "comment": "Matches SoberOnly member app entry URL"
+          },
+          {
+            "/": "/app/*",
+            "comment": "Matches SoberOnly public sober events and invite links"
+          }
+        ]
+      }
+    ]
+  },
+  "webcredentials": {
+    "apps": [
+      "REPLACE_WITH_APPLE_TEAM_ID.com.soberonly.app"
+    ]
+  }
+}
