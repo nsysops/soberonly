@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList,
   Pressable,
@@ -9,6 +9,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useLocalSearchParams } from 'expo-router';
 import {
   buildFilteredSchedule,
   localNowParts,
@@ -56,6 +57,7 @@ const FORMATS: Array<[FormatFilter, string]> = [
 ];
 
 export default function ExploreScreen() {
+  const params = useLocalSearchParams<{ event?: string }>();
   const { showToast } = useToast();
   const { savedIds, toggleSaveItem } = useCalendar();
   const {
@@ -81,8 +83,28 @@ export default function ExploreScreen() {
   const [selectedItem, setSelectedItem] = useState<ScheduleItem | null>(null);
   const [calendarItem, setCalendarItem] = useState<ScheduleItem | null>(null);
   const [cityPickerOpen, setCityPickerOpen] = useState(false);
+  const handledEventRef = useRef('');
 
   const now = useMemo(() => localNowParts(cityZone), [cityZone, refreshing]);
+
+  useEffect(() => {
+    const incomingId = typeof params.event === 'string' ? params.event.trim() : '';
+    if (!incomingId || incomingId === handledEventRef.current) return;
+    const upcomingAll = buildFilteredSchedule({
+      events,
+      meetings,
+      cityShort,
+      timeZone: cityZone,
+      period: 'upcoming',
+      category: 'all',
+      now,
+    });
+    const match = upcomingAll.find((item) => item.id === incomingId);
+    if (match) {
+      handledEventRef.current = incomingId;
+      setSelectedItem(match);
+    }
+  }, [params.event, events, meetings, cityShort, cityZone, now]);
 
   const scheduleAll = useMemo(
     () =>

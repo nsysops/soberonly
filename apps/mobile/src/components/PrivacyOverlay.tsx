@@ -12,7 +12,7 @@ export function PrivacyOverlay() {
   if (!isLocked && !isObscured) return null;
 
   return (
-    <View style={StyleSheet.absoluteFill} pointerEvents="auto">
+    <View style={[StyleSheet.absoluteFill, styles.overlayRoot]} pointerEvents="auto">
       <BlurView intensity={95} tint="light" style={StyleSheet.absoluteFill} />
       <View style={styles.tint}>
         <View style={styles.badge}>
@@ -43,6 +43,10 @@ export function PrivacyOverlay() {
 }
 
 const styles = StyleSheet.create({
+  overlayRoot: {
+    zIndex: 9999,
+    elevation: 9999,
+  },
   tint: {
     flex: 1,
     alignItems: 'center',

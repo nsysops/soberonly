@@ -97,17 +97,26 @@ export async function saveCachedMeetings(
 ): Promise<void> {
   try {
     const db = await getDb();
-    await db.execAsync('DELETE FROM omaha_meetings_cache;');
-    for (const meeting of meetings) {
-      if (!meeting?.id) continue;
+    await db.withTransactionAsync(async () => {
+      await db.execAsync('DELETE FROM omaha_meetings_cache;');
+      for (const meeting of meetings) {
+        if (!meeting?.id) continue;
+        await db.runAsync(
+          `INSERT INTO omaha_meetings_cache (id, payload, updated_at) VALUES (?, ?, ?);`,
+          String(meeting.id),
+          JSON.stringify(meeting),
+          updatedAt
+        );
+      }
       await db.runAsync(
-        `INSERT INTO omaha_meetings_cache (id, payload, updated_at) VALUES (?, ?, ?);`,
-        String(meeting.id),
-        JSON.stringify(meeting),
+        `INSERT INTO kv_cache (key, value, updated_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at;`,
+        'omaha_meetings_synced_at_v1',
+        JSON.stringify(updatedAt),
         updatedAt
       );
-    }
-    await writeCacheJson('omaha_meetings_synced_at_v1', updatedAt, updatedAt);
+    });
   } catch {
     // Ignore cache write errors
   }
@@ -161,25 +170,30 @@ export async function loadCachedSchedule(): Promise<CachedScheduleSnapshot | nul
 export async function saveCachedSchedule(snapshot: CachedScheduleSnapshot): Promise<void> {
   try {
     const db = await getDb();
-    await db.execAsync('DELETE FROM official_updates_cache;');
-    for (const ev of snapshot.events) {
-      if (!ev?.id) continue;
+    await db.withTransactionAsync(async () => {
+      await db.execAsync('DELETE FROM official_updates_cache;');
+      for (const ev of snapshot.events) {
+        if (!ev?.id) continue;
+        await db.runAsync(
+          'INSERT INTO official_updates_cache (id, payload, updated_at) VALUES (?, ?, ?);',
+          String(ev.id),
+          JSON.stringify(ev),
+          snapshot.lastSyncedAt
+        );
+      }
       await db.runAsync(
-        'INSERT INTO official_updates_cache (id, payload, updated_at) VALUES (?, ?, ?);',
-        String(ev.id),
-        JSON.stringify(ev),
+        `INSERT INTO kv_cache (key, value, updated_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at;`,
+        SCHEDULE_META_KEY,
+        JSON.stringify({
+          filteredCount: snapshot.filteredCount,
+          listingStatus: snapshot.listingStatus,
+          lastSyncedAt: snapshot.lastSyncedAt,
+        }),
         snapshot.lastSyncedAt
       );
-    }
-    await writeCacheJson(
-      SCHEDULE_META_KEY,
-      {
-        filteredCount: snapshot.filteredCount,
-        listingStatus: snapshot.listingStatus,
-        lastSyncedAt: snapshot.lastSyncedAt,
-      },
-      snapshot.lastSyncedAt
-    );
+    });
   } catch {
     // Ignore cache write errors
   }
@@ -206,20 +220,22 @@ export async function saveCachedCalendarRows(
 ): Promise<void> {
   try {
     const db = await getDb();
-    await db.runAsync('DELETE FROM calendar_entries_cache WHERE scope = ?;', scope);
-    for (const row of rows) {
-      const entryKey = String(
-        row.entry_id || `${row.category}:${row.reference_id || ''}:${row.local_day || ''}`
-      );
-      await db.runAsync(
-        `INSERT INTO calendar_entries_cache (scope, entry_key, payload, updated_at)
-         VALUES (?, ?, ?, ?);`,
-        scope,
-        entryKey,
-        JSON.stringify(row),
-        updatedAt
-      );
-    }
+    await db.withTransactionAsync(async () => {
+      await db.runAsync('DELETE FROM calendar_entries_cache WHERE scope = ?;', scope);
+      for (const row of rows) {
+        const entryKey = String(
+          row.entry_id || `${row.category}:${row.reference_id || ''}:${row.local_day || ''}`
+        );
+        await db.runAsync(
+          `INSERT INTO calendar_entries_cache (scope, entry_key, payload, updated_at)
+           VALUES (?, ?, ?, ?);`,
+          scope,
+          entryKey,
+          JSON.stringify(row),
+          updatedAt
+        );
+      }
+    });
   } catch {
     // Ignore cache write errors
   }
@@ -247,18 +263,20 @@ export async function savePendingSyncOps(
   if (!userId) return;
   try {
     const db = await getDb();
-    await db.runAsync('DELETE FROM pending_sync_ops WHERE user_id = ?;', userId);
-    for (const op of ops) {
-      if (!op?.opKey) continue;
-      await db.runAsync(
-        `INSERT INTO pending_sync_ops (user_id, op_key, payload, queued_at)
-         VALUES (?, ?, ?, ?);`,
-        userId,
-        String(op.opKey),
-        JSON.stringify(op),
-        String(op.queuedAt || new Date().toISOString())
-      );
-    }
+    await db.withTransactionAsync(async () => {
+      await db.runAsync('DELETE FROM pending_sync_ops WHERE user_id = ?;', userId);
+      for (const op of ops) {
+        if (!op?.opKey) continue;
+        await db.runAsync(
+          `INSERT INTO pending_sync_ops (user_id, op_key, payload, queued_at)
+           VALUES (?, ?, ?, ?);`,
+          userId,
+          String(op.opKey),
+          JSON.stringify(op),
+          String(op.queuedAt || new Date().toISOString())
+        );
+      }
+    });
   } catch {
     // Ignore cache write errors
   }
@@ -268,8 +286,11 @@ export async function clearUserSqliteCache(userId: string): Promise<void> {
   if (!userId) return;
   try {
     const db = await getDb();
-    await db.runAsync('DELETE FROM calendar_entries_cache WHERE scope = ?;', `user:${userId}`);
-    await db.runAsync('DELETE FROM pending_sync_ops WHERE user_id = ?;', userId);
+    await db.withTransactionAsync(async () => {
+      await db.runAsync('DELETE FROM calendar_entries_cache WHERE scope = ?;', `user:${userId}`);
+      await db.runAsync('DELETE FROM pending_sync_ops WHERE user_id = ?;', userId);
+      await db.runAsync('DELETE FROM kv_cache WHERE key = ?;', `milestone_keepsake_${userId}`);
+    });
   } catch {
     // Ignore cleanup errors
   }

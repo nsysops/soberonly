@@ -43,6 +43,12 @@ function toAndroidResourceName(iconName) {
   return `ic_launcher_${iconName.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase()}`;
 }
 
+function resolveXcodeIconResourcePath(projectName, iconName, scale, hasProjectGroup) {
+  return hasProjectGroup
+    ? `AlternateIcons/${iconName}${scale}.png`
+    : `${projectName}/AlternateIcons/${iconName}${scale}.png`;
+}
+
 function buildIosAlternateIconsDict(icons) {
   const dict = {};
   for (const icon of icons) {
@@ -163,11 +169,18 @@ function withDiscreetAppIcons(config, props = {}) {
   config = withXcodeProject(config, (cfg) => {
     const project = cfg.modResults;
     const projectName = cfg.modRequest.projectName || 'SoberOnly';
-    const groupKey = project.findPBXGroupKey({ name: projectName }) || project.getFirstProject().firstProject.mainGroup;
+    const projectGroupKey = project.findPBXGroupKey({ name: projectName });
+    const hasProjectGroup = Boolean(projectGroupKey);
+    const groupKey = projectGroupKey || project.getFirstProject().firstProject.mainGroup;
     for (const icon of icons) {
       if (icon.isDefault) continue;
       for (const scale of ['@2x', '@3x']) {
-        const relPath = `${projectName}/AlternateIcons/${icon.name}${scale}.png`;
+        const relPath = resolveXcodeIconResourcePath(
+          projectName,
+          icon.name,
+          scale,
+          hasProjectGroup
+        );
         if (typeof project.addResourceFile === 'function') {
           try {
             project.addResourceFile(relPath, { target: project.getFirstTarget().uuid }, groupKey);
@@ -224,3 +237,4 @@ module.exports.DEFAULT_ICONS = DEFAULT_ICONS;
 module.exports.applyDiscreetIconsToInfoPlist = applyDiscreetIconsToInfoPlist;
 module.exports.applyDiscreetIconsToAndroidManifest = applyDiscreetIconsToAndroidManifest;
 module.exports.toAndroidResourceName = toAndroidResourceName;
+module.exports.resolveXcodeIconResourcePath = resolveXcodeIconResourcePath;

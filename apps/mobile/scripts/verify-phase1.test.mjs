@@ -22,6 +22,7 @@ const {
   DEFAULT_ICONS,
   applyDiscreetIconsToInfoPlist,
   applyDiscreetIconsToAndroidManifest,
+  resolveXcodeIconResourcePath,
 } = require('../plugins/withDiscreetAppIcons.js');
 
 test('@soberonly/core exports match Launch v1.0 contracts', () => {
@@ -208,4 +209,13 @@ test('withDiscreetAppIcons configures iOS alternate icons and Android activity a
   const quiet = aliases.find((a) => a.$['android:name'] === '.MainActivityQuietPath');
   assert.equal(classic.$['android:enabled'], 'true');
   assert.equal(quiet.$['android:enabled'], 'false');
+
+  assert.equal(
+    resolveXcodeIconResourcePath('SoberOnly', 'QuietPath', '@3x', true),
+    'AlternateIcons/QuietPath@3x.png'
+  );
+  assert.equal(
+    resolveXcodeIconResourcePath('SoberOnly', 'QuietPath', '@3x', false),
+    'SoberOnly/AlternateIcons/QuietPath@3x.png'
+  );
 });

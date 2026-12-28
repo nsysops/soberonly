@@ -16,7 +16,8 @@ const {
   applyWidgetEntitlements,
   applyAndroidWidgetManifest,
   buildIosWidgetSwift,
-  buildAndroidGlanceKotlin,
+  buildAndroidWidgetLayoutXml,
+  buildAndroidWidgetKotlin,
 } = require('../plugins/withSoberOnlyWidgets.js');
 
 test('calendar_entries payloads strictly exclude address across every category', () => {
@@ -140,7 +141,15 @@ test('withSoberOnlyWidgets configures iOS App Group entitlements, Android Glance
   assert.match(swift, /group\.com\.soberonly\.app/);
   assert.match(swift, /accessoryRectangular/);
 
-  const kt = buildAndroidGlanceKotlin('com.soberonly.app');
-  assert.match(kt, /GlanceAppWidget/);
+  const layoutXml = buildAndroidWidgetLayoutXml();
+  assert.match(layoutXml, /widget_title/);
+  assert.match(layoutXml, /widget_detail/);
+  assert.match(layoutXml, /#F7F5F0/);
+
+  const kt = buildAndroidWidgetKotlin('com.soberonly.app');
+  assert.match(kt, /AppWidgetProvider/);
+  assert.match(kt, /RemoteViews/);
   assert.match(kt, /discreet_mode/);
+  assert.match(kt, /R\.layout\.soberonly_widget/);
+  assert.equal(/androidx\.glance/.test(kt), false);
 });

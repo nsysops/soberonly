@@ -218,73 +218,115 @@ function buildAndroidWidgetInfoXml() {
   android:minWidth="146dp"
   android:minHeight="110dp"
   android:updatePeriodMillis="1800000"
+  android:initialLayout="@layout/soberonly_widget"
   android:resizeMode="horizontal|vertical"
   android:widgetCategory="home_screen|keyguard"
   android:description="@string/app_name" />
 `;
 }
 
-function buildAndroidGlanceKotlin(packageName = 'com.soberonly.app') {
+function buildAndroidWidgetLayoutXml() {
+  return `<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/widget_root"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:background="#F7F5F0"
+  android:orientation="vertical"
+  android:padding="12dp">
+
+  <TextView
+    android:id="@+id/widget_eyebrow"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:text="Next Plan"
+    android:textColor="#FF5A2C"
+    android:textSize="12sp"
+    android:textStyle="bold" />
+
+  <TextView
+    android:id="@+id/widget_title"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="4dp"
+    android:ellipsize="end"
+    android:maxLines="1"
+    android:text="Evening plan"
+    android:textColor="#121318"
+    android:textSize="15sp"
+    android:textStyle="bold" />
+
+  <TextView
+    android:id="@+id/widget_detail"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="2dp"
+    android:ellipsize="end"
+    android:maxLines="1"
+    android:text="Scheduled plan"
+    android:textColor="#6A6C76"
+    android:textSize="12sp" />
+</LinearLayout>
+`;
+}
+
+function buildAndroidWidgetKotlin(packageName = 'com.soberonly.app') {
   return `package ${packageName}.widgets
 
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
 import android.content.Context
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.unit.dp
-import androidx.glance.GlanceId
-import androidx.glance.GlanceModifier
-import androidx.glance.appwidget.GlanceAppWidget
-import androidx.glance.appwidget.GlanceAppWidgetReceiver
-import androidx.glance.appwidget.provideContent
-import androidx.glance.background
-import androidx.glance.color.ColorProvider
-import androidx.glance.layout.Column
-import androidx.glance.layout.fillMaxSize
-import androidx.glance.layout.padding
-import androidx.glance.text.Text
-import androidx.glance.text.TextStyle
-import androidx.compose.ui.graphics.Color
+import android.content.Intent
+import android.widget.RemoteViews
+import ${packageName}.R
 
-class SoberOnlyWidget : GlanceAppWidget() {
-  override suspend fun provideGlance(context: Context, id: GlanceId) {
+class SoberOnlyWidgetReceiver : AppWidgetProvider() {
+  override fun onUpdate(
+    context: Context,
+    appWidgetManager: AppWidgetManager,
+    appWidgetIds: IntArray
+  ) {
     val prefs = context.getSharedPreferences("so_widget_prefs", Context.MODE_PRIVATE)
     val discreet = prefs.getBoolean("discreet_mode", true)
-    val title = if (discreet) "Evening plan" else (prefs.getString("plan_title", "Evening plan") ?: "Evening plan")
-    val detail = if (discreet) "Scheduled plan" else (prefs.getString("plan_detail", "Open app to view schedule") ?: "Open app to view schedule")
+    val title = if (discreet) {
+      "Evening plan"
+    } else {
+      prefs.getString("plan_title", "Evening plan") ?: "Evening plan"
+    }
+    val detail = if (discreet) {
+      "Scheduled plan"
+    } else {
+      prefs.getString("plan_detail", "Open app to view schedule") ?: "Open app to view schedule"
+    }
 
-    provideContent {
-      SoberOnlyWidgetContent(title = title, detail = detail)
+    val launchIntent: Intent? = context.packageManager.getLaunchIntentForPackage(context.packageName)
+    val pendingIntent = if (launchIntent != null) {
+      PendingIntent.getActivity(
+        context,
+        0,
+        launchIntent,
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+      )
+    } else {
+      null
+    }
+
+    for (appWidgetId in appWidgetIds) {
+      val views = RemoteViews(context.packageName, R.layout.soberonly_widget)
+      views.setTextViewText(R.id.widget_title, title)
+      views.setTextViewText(R.id.widget_detail, detail)
+      if (pendingIntent != null) {
+        views.setOnClickPendingIntent(R.id.widget_root, pendingIntent)
+      }
+      appWidgetManager.updateAppWidget(appWidgetId, views)
     }
   }
 }
-
-@Composable
-private fun SoberOnlyWidgetContent(title: String, detail: String) {
-  Column(
-    modifier = GlanceModifier
-      .fillMaxSize()
-      .background(ColorProvider(day = Color(0xFFF7F5F0), night = Color(0xFFF7F5F0)))
-      .padding(12.dp)
-  ) {
-    Text(
-      text = "Next Plan",
-      style = TextStyle(color = ColorProvider(day = Color(0xFFFF5A2C), night = Color(0xFFFF5A2C)))
-    )
-    Text(
-      text = title,
-      style = TextStyle(color = ColorProvider(day = Color(0xFF121318), night = Color(0xFF121318)))
-    )
-    Text(
-      text = detail,
-      style = TextStyle(color = ColorProvider(day = Color(0xFF6A6C76), night = Color(0xFF6A6C76)))
-    )
-  }
-}
-
-class SoberOnlyWidgetReceiver : GlanceAppWidgetReceiver() {
-  override val glanceAppWidget: GlanceAppWidget = SoberOnlyWidget()
-}
 `;
 }
+
+const buildAndroidGlanceKotlin = buildAndroidWidgetKotlin;
 
 function withSoberOnlyWidgets(config, props = {}) {
   const appGroup = props.appGroup || DEFAULT_APP_GROUP;
@@ -319,7 +361,7 @@ function withSoberOnlyWidgets(config, props = {}) {
     return cfg;
   });
 
-  // Android Glance widget XML + Kotlin source generated during CNG prebuild
+  // Android native AppWidget XML + layout + Kotlin source generated during CNG prebuild
   config = withDangerousMod(config, [
     'android',
     async (cfg) => {
@@ -330,6 +372,14 @@ function withSoberOnlyWidgets(config, props = {}) {
         'main',
         'res',
         'xml'
+      );
+      const resLayoutDir = path.join(
+        cfg.modRequest.platformProjectRoot,
+        'app',
+        'src',
+        'main',
+        'res',
+        'layout'
       );
       const pkgPath = androidPackage.split('.').join(path.sep);
       const kotlinDir = path.join(
@@ -342,6 +392,7 @@ function withSoberOnlyWidgets(config, props = {}) {
         'widgets'
       );
       fs.mkdirSync(resXmlDir, { recursive: true });
+      fs.mkdirSync(resLayoutDir, { recursive: true });
       fs.mkdirSync(kotlinDir, { recursive: true });
       fs.writeFileSync(
         path.join(resXmlDir, 'soberonly_widget_info.xml'),
@@ -349,8 +400,13 @@ function withSoberOnlyWidgets(config, props = {}) {
         'utf8'
       );
       fs.writeFileSync(
+        path.join(resLayoutDir, 'soberonly_widget.xml'),
+        buildAndroidWidgetLayoutXml(),
+        'utf8'
+      );
+      fs.writeFileSync(
         path.join(kotlinDir, 'SoberOnlyWidget.kt'),
-        buildAndroidGlanceKotlin(androidPackage),
+        buildAndroidWidgetKotlin(androidPackage),
         'utf8'
       );
       return cfg;
@@ -365,4 +421,6 @@ module.exports.DEFAULT_APP_GROUP = DEFAULT_APP_GROUP;
 module.exports.applyWidgetEntitlements = applyWidgetEntitlements;
 module.exports.applyAndroidWidgetManifest = applyAndroidWidgetManifest;
 module.exports.buildIosWidgetSwift = buildIosWidgetSwift;
+module.exports.buildAndroidWidgetLayoutXml = buildAndroidWidgetLayoutXml;
+module.exports.buildAndroidWidgetKotlin = buildAndroidWidgetKotlin;
 module.exports.buildAndroidGlanceKotlin = buildAndroidGlanceKotlin;

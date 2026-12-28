@@ -294,7 +294,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, error: msg };
       }
 
-      const redirectUrl = Linking.createURL('auth-callback');
+      const redirectUrl = 'https://soberonly.com/app/';
       const { data, error } = await supabase.auth.signUp({
         email,
         password,
