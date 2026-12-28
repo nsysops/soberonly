@@ -6,6 +6,7 @@ import { DiscreetIconPreview } from '@/components/BrandMark';
 import { DeleteAccountSheet } from '@/components/DeleteAccountSheet';
 import { FounderDeskModal } from '@/components/FounderDeskModal';
 import { BookmarkIcon } from '@/components/Icons';
+import { LegalSheet, type LegalTab } from '@/components/LegalSheet';
 import { ToggleSwitch } from '@/components/ToggleSwitch';
 import { useAuth } from '@/context/AuthContext';
 import { useCalendar } from '@/context/CalendarContext';
@@ -52,6 +53,7 @@ export default function MeScreen() {
   const [widgetPrefs, setWidgetPrefs] = useState<WidgetPrefs>(DEFAULT_WIDGET_PREFS);
   const [founderDeskOpen, setFounderDeskOpen] = useState(false);
   const [deleteSheetOpen, setDeleteSheetOpen] = useState(false);
+  const [legalTab, setLegalTab] = useState<LegalTab | null>(null);
 
   useEffect(() => {
     void loadSelectedAppIcon().then(setSelectedIcon);
@@ -527,13 +529,13 @@ export default function MeScreen() {
             </>
           ) : null}
           <Pressable
-            onPress={() => void Linking.openURL('https://soberonly.com/')}
+            onPress={() => setLegalTab('guidelines')}
             style={({ pressed }) => [styles.outlineFullBtn, pressed && styles.outlinePressed]}
           >
             <Text style={styles.outlineFullText}>Community guidelines</Text>
           </Pressable>
           <Pressable
-            onPress={() => void Linking.openURL('https://soberonly.com/')}
+            onPress={() => setLegalTab('privacy')}
             style={({ pressed }) => [styles.outlineFullBtn, pressed && styles.outlinePressed]}
           >
             <Text style={styles.outlineFullText}>Privacy notice</Text>
@@ -547,6 +549,11 @@ export default function MeScreen() {
       ) : null}
 
       <DeleteAccountSheet visible={deleteSheetOpen} onClose={() => setDeleteSheetOpen(false)} />
+      <LegalSheet
+        visible={legalTab !== null}
+        initialTab={legalTab ?? 'guidelines'}
+        onClose={() => setLegalTab(null)}
+      />
     </ScrollView>
   );
 }

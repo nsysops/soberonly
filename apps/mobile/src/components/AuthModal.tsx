@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
-  Linking,
   Modal,
   Platform,
   Pressable,
@@ -15,6 +14,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BrandMark } from '@/components/BrandMark';
 import { CheckIcon, CloseIcon } from '@/components/Icons';
+import { LegalSheet, type LegalTab } from '@/components/LegalSheet';
 import { useAuth } from '@/context/AuthContext';
 import { COLORS, FONT_FAMILY, FONT_SIZE, RADII, SPACING } from '@/theme/tokens';
 
@@ -39,6 +39,7 @@ export function AuthModal() {
   const [acceptedRules, setAcceptedRules] = useState(false);
   const [busy, setBusy] = useState(false);
   const [localMsg, setLocalMsg] = useState('');
+  const [legalTab, setLegalTab] = useState<LegalTab | null>(null);
 
   useEffect(() => {
     setLocalMsg('');
@@ -228,14 +229,14 @@ export function AuthModal() {
                   I am 18 or older and agree to the{' '}
                   <Text
                     style={styles.linkText}
-                    onPress={() => void Linking.openURL('https://soberonly.com/')}
+                    onPress={() => setLegalTab('guidelines')}
                   >
                     Community guidelines
                   </Text>{' '}
                   and{' '}
                   <Text
                     style={styles.linkText}
-                    onPress={() => void Linking.openURL('https://soberonly.com/')}
+                    onPress={() => setLegalTab('privacy')}
                   >
                     Privacy notice
                   </Text>
@@ -280,6 +281,11 @@ export function AuthModal() {
           </ScrollView>
         </View>
       </KeyboardAvoidingView>
+      <LegalSheet
+        visible={legalTab !== null}
+        initialTab={legalTab ?? 'guidelines'}
+        onClose={() => setLegalTab(null)}
+      />
     </Modal>
   );
 }

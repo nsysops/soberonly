@@ -37,7 +37,8 @@
     "production": {
       "ios": {},
       "android": {
-        "track": "internal"
+        "track": "internal",
+        "releaseStatus": "draft"
       }
     }
   }

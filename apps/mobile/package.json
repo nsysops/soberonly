@@ -9,7 +9,7 @@
     "ios": "expo run:ios",
     "typecheck": "tsc --noEmit",
     "generate:icons": "python3 scripts/generate-icons.py",
-    "test": "node --test scripts/verify-phase1.test.mjs scripts/verify-phase2.test.mjs scripts/verify-phase3.test.mjs"
+    "test": "node --test scripts/verify-phase1.test.mjs scripts/verify-phase2.test.mjs scripts/verify-phase3.test.mjs scripts/verify-phase4.test.mjs"
   },
   "dependencies": {
     "@expo-google-fonts/inter": "^0.4.3",
