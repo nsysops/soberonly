@@ -119,3 +119,20 @@ test('STORE_LISTING_COPY.md obeys house copy rules and exact store character lim
   assert.ok(androidDesc.length > 0 && androidDesc.length <= 4000, `Android Desc length ${androidDesc.length}`);
   assert.ok(androidNotes.length > 0 && androidNotes.length <= 500, `Android Notes length ${androidNotes.length}`);
 });
+
+test('mobile-eas.yml workflow configures CI checks and one-tap EAS cloud builds', () => {
+  const wfPath = path.join(repoRoot, '.github/workflows/mobile-eas.yml');
+  assert.equal(fs.existsSync(wfPath), true);
+  const wf = fs.readFileSync(wfPath, 'utf8');
+  assert.match(wf, /workflow_dispatch/);
+  assert.match(wf, /testflight-and-android-preview/);
+  assert.match(wf, /ios-testflight/);
+  assert.match(wf, /android-preview/);
+  assert.match(wf, /EXPO_TOKEN/);
+  assert.match(wf, /EAS_PROJECT_ID/);
+  assert.match(wf, /expo\/expo-github-action@v8/);
+  assert.match(wf, /npx tsc --noEmit/);
+  assert.match(wf, /npm test/);
+  assert.match(wf, /npm run test:guardrails/);
+  assert.match(wf, /npm run build/);
+});

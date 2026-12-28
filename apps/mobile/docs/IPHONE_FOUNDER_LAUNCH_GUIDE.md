@@ -13,9 +13,17 @@ Also confirm you created one **non-founder** reviewer test account on `soberonly
 
 ## 2. Run Cloud Builds (Zero Mac Steps)
 
-Option A (easiest from iPhone): open the Expo web dashboard in Safari, connect `nsysops/soberonly` branch `mobile/launch-v1` with root directory `apps/mobile`, and start cloud builds using the `production` profile defined in `apps/mobile/eas.json`.
+Option A (one-tap from GitHub on iPhone):
+1. In GitHub on your iPhone, open **Settings > Secrets and variables > Actions** and add two repository secrets:
+   - `EXPO_TOKEN`: create an access token in your Expo account settings.
+   - `EAS_PROJECT_ID`: copy the project UUID created in the Expo dashboard (or from running `eas init` once).
+2. Open **Actions > SoberOnly Mobile CI & EAS Build > Run workflow**.
+3. Pick branch `mobile/launch-v1` and choose `testflight-and-android-preview` (or any single target such as `ios-testflight` or `android-preview`).
+4. Leave `wait_for_build` off to save Actions minutes. Optionally toggle `auto_submit_ios` on once Apple credentials are saved in Expo.
 
-Option B (from any cloud terminal):
+Option B (Expo web dashboard): open the Expo web dashboard in Safari, connect `nsysops/soberonly` branch `mobile/launch-v1` with root directory `apps/mobile`, and start cloud builds using the `production` or `preview` profile defined in `apps/mobile/eas.json`.
+
+Option C (from any cloud terminal):
 ```bash
 cd apps/mobile
 eas init
@@ -25,7 +33,7 @@ eas build --platform android --profile production
 
 Let EAS manage signing certificates, provisioning profiles, and the Android upload keystore automatically in the cloud.
 
-After running `eas init`, record your generated EAS Project ID as `EAS_PROJECT_ID` in EAS environment variables so `app.config.ts` picks it up automatically on builds.
+Record your generated EAS Project ID as `EAS_PROJECT_ID` in both GitHub Actions secrets and EAS environment variables so `app.config.ts` picks it up automatically on builds.
 
 ## 3. Replace the Two Association File Placeholders
 

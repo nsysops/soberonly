@@ -1,0 +1,183 @@
+name: SoberOnly Mobile CI & EAS Build
+
+on:
+  push:
+    branches: ["main", "mobile/**"]
+    paths:
+      - "apps/mobile/**"
+      - "packages/core/**"
+      - "public/data/**"
+      - "public/.well-known/**"
+      - "public/privacy.html"
+      - ".github/workflows/mobile-eas.yml"
+  pull_request:
+    paths:
+      - "apps/mobile/**"
+      - "packages/core/**"
+      - "public/data/**"
+      - "public/.well-known/**"
+      - "public/privacy.html"
+      - ".github/workflows/mobile-eas.yml"
+  workflow_dispatch:
+    inputs:
+      build_mode:
+        description: "Choose CI only or an EAS cloud build target"
+        type: choice
+        required: true
+        default: "testflight-and-android-preview"
+        options:
+          - "testflight-and-android-preview"
+          - "ios-testflight"
+          - "android-preview"
+          - "ios-preview"
+          - "android-production"
+          - "production-all"
+          - "ci-only"
+      auto_submit_ios:
+        description: "Submit iOS production build to TestFlight automatically after cloud build finishes"
+        type: boolean
+        required: false
+        default: false
+      wait_for_build:
+        description: "Wait in GitHub Actions until EAS finishes (off saves Actions minutes)"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
+jobs:
+  ci:
+    name: Web & Mobile CI Checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: |
+            package-lock.json
+            apps/mobile/package-lock.json
+
+      - name: Install web dependencies
+        run: npm ci
+
+      - name: Verify web sober guardrails
+        run: npm run test:guardrails
+
+      - name: Run web schedule, calendar sync, and recovery tests
+        run: node --test automation/schedule.test.mjs automation/calendar-sync.test.mjs qa/recovery.test.mjs
+
+      - name: Build web app
+        run: npm run build
+
+      - name: Install mobile dependencies
+        working-directory: apps/mobile
+        run: npm ci
+
+      - name: Typecheck mobile app
+        working-directory: apps/mobile
+        run: npx tsc --noEmit
+
+      - name: Validate Expo config
+        working-directory: apps/mobile
+        run: npx expo config --type public --json > /dev/null
+
+      - name: Run mobile unit tests
+        working-directory: apps/mobile
+        run: npm test
+
+  eas-build:
+    name: EAS Cloud Build (${{ inputs.build_mode }})
+    if: github.event_name == 'workflow_dispatch' && inputs.build_mode != 'ci-only'
+    needs: ci
+    runs-on: ubuntu-latest
+    env:
+      EAS_PROJECT_ID: ${{ secrets.EAS_PROJECT_ID }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: apps/mobile/package-lock.json
+
+      - name: Check required Expo secrets
+        env:
+          EXPO_TOKEN_SET: ${{ secrets.EXPO_TOKEN != '' }}
+          EAS_PROJECT_ID_SET: ${{ secrets.EAS_PROJECT_ID != '' }}
+        run: |
+          if [ "$EXPO_TOKEN_SET" != "true" ]; then
+            echo "::error::Missing GitHub secret EXPO_TOKEN. Create an access token in Expo account settings and add it under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          if [ "$EAS_PROJECT_ID_SET" != "true" ]; then
+            echo "::error::Missing GitHub secret EAS_PROJECT_ID. Copy your EAS Project UUID from the Expo dashboard (or run eas init once) and add it under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+
+      - name: Setup Expo and EAS CLI
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Install mobile dependencies
+        working-directory: apps/mobile
+        run: npm ci
+
+      - name: Trigger EAS cloud build
+        working-directory: apps/mobile
+        env:
+          BUILD_MODE: ${{ inputs.build_mode }}
+          AUTO_SUBMIT_IOS: ${{ inputs.auto_submit_ios }}
+          WAIT_FOR_BUILD: ${{ inputs.wait_for_build }}
+        run: |
+          WAIT_FLAG="--no-wait"
+          if [ "$WAIT_FOR_BUILD" = "true" ]; then
+            WAIT_FLAG=""
+          fi
+
+          IOS_PROD_EXTRA=""
+          if [ "$AUTO_SUBMIT_IOS" = "true" ]; then
+            IOS_PROD_EXTRA="--auto-submit"
+          fi
+
+          case "$BUILD_MODE" in
+            testflight-and-android-preview)
+              eas build --platform ios --profile production --non-interactive $WAIT_FLAG $IOS_PROD_EXTRA
+              eas build --platform android --profile preview --non-interactive $WAIT_FLAG
+              ;;
+            ios-testflight)
+              eas build --platform ios --profile production --non-interactive $WAIT_FLAG $IOS_PROD_EXTRA
+              ;;
+            android-preview)
+              eas build --platform android --profile preview --non-interactive $WAIT_FLAG
+              ;;
+            ios-preview)
+              eas build --platform ios --profile preview --non-interactive $WAIT_FLAG
+              ;;
+            android-production)
+              eas build --platform android --profile production --non-interactive $WAIT_FLAG
+              ;;
+            production-all)
+              eas build --platform ios --profile production --non-interactive $WAIT_FLAG $IOS_PROD_EXTRA
+              eas build --platform android --profile production --non-interactive $WAIT_FLAG
+              ;;
+            *)
+              echo "::error::Unknown build_mode: $BUILD_MODE"
+              exit 1
+              ;;
+          esac
