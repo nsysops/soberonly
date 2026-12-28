@@ -270,7 +270,7 @@ export function buildFilteredSchedule({
   if (category !== 'AA' && category !== 'NA' && !formatFilter) {
     for (const ev of events) {
       const { cat, tag } = classifyEvent(ev);
-      if (category !== 'all' && category !== cat) continue;
+      if (category !== 'all' && category !== 'outings' && category !== cat) continue;
       const occ = resolveEventOccurrence(ev, period, selectedDate, refNow);
       if (!occ) continue;
       if (q && !`${ev.title} ${ev.place} ${ev.city} ${ev.note} ${ev.social || ''} ${tag}`.toLowerCase().includes(q)) continue;

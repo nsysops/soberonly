@@ -244,7 +244,7 @@ export const state = {
   period: 'today', // 'today' | 'tonight' | 'tomorrow' | 'weekend' | 'date' | 'week' | 'upcoming'
   selectedDate: '',
   formatFilter: '', // '' | 'open' | 'wheelchair' | 'online' | 'spanish'
-  category: 'all', // 'all' | 'social' | 'recovery' | 'activity' | 'AA' | 'NA'
+  category: 'all', // 'all' | 'outings' | 'social' | 'recovery' | 'activity' | 'AA' | 'NA'
   search: '',
   limit: 12,
   discovery: false,

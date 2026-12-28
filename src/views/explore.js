@@ -97,7 +97,7 @@ export function renderExplore() {
         </div>
         <div class="explorer-row">
           <div class="chips-scroll">
-            ${[['all', 'All'], ['social', 'Sober socials'], ['recovery', 'Recovery events'], ['activity', 'Activities'], ['AA', 'AA'], ['NA', 'NA']].map(([k, l]) =>
+            ${[['all', 'All'], ['outings', 'Outings & events'], ['social', 'Sober socials'], ['recovery', 'Recovery events'], ['activity', 'Activities'], ['AA', 'AA'], ['NA', 'NA']].map(([k, l]) =>
               `<button class="chip ${state.category === k ? 'active' : ''}" data-cat="${k}" aria-pressed="${state.category === k ? 'true' : 'false'}">${l}</button>`
             ).join('')}
           </div>

@@ -1,0 +1,69 @@
+[
+  {
+    "source_key": "aa",
+    "source_name": "Omaha AA Special Events",
+    "city_slug": "omaha-ne",
+    "connector_type": "wp_tribe",
+    "tier": "recovery",
+    "default_kind": "Recovery",
+    "adult_only": false,
+    "max_days_ahead": 45,
+    "endpoint_url": "https://www.omahaaa.org/wp-json/tribe/events/v1/events?per_page=30",
+    "enabled": true
+  },
+  {
+    "source_key": "library",
+    "source_name": "Omaha Public Library",
+    "city_slug": "omaha-ne",
+    "connector_type": "rss_jsonld",
+    "tier": "city_activity",
+    "adult_only": true,
+    "max_days_ahead": 30,
+    "endpoint_url": "https://omaha.bibliocommons.com/events/rss/all",
+    "enabled": true
+  },
+  {
+    "source_key": "fontenelle",
+    "source_name": "Fontenelle Forest",
+    "city_slug": "omaha-ne",
+    "connector_type": "wp_tribe",
+    "tier": "city_activity",
+    "adult_only": true,
+    "max_days_ahead": 30,
+    "endpoint_url": "https://fontenelleforest.org/wp-json/tribe/events/v1/events?per_page=30",
+    "enabled": true
+  },
+  {
+    "source_key": "river",
+    "source_name": "The RiverFront Omaha",
+    "city_slug": "omaha-ne",
+    "connector_type": "wp_tribe",
+    "tier": "city_activity",
+    "adult_only": true,
+    "max_days_ahead": 30,
+    "endpoint_url": "https://theriverfrontomaha.com/wp-json/tribe/events/v1/events?per_page=30",
+    "enabled": true
+  },
+  {
+    "source_key": "millwork",
+    "source_name": "Millwork Commons",
+    "city_slug": "omaha-ne",
+    "connector_type": "wp_tribe",
+    "tier": "city_activity",
+    "adult_only": true,
+    "max_days_ahead": 30,
+    "endpoint_url": "https://millworkcommons.com/wp-json/tribe/events/v1/events?per_page=30",
+    "enabled": true
+  },
+  {
+    "source_key": "phoenix",
+    "source_name": "The Phoenix",
+    "city_slug": "omaha-ne",
+    "connector_type": "phoenix_feed",
+    "tier": "sober_social",
+    "adult_only": true,
+    "max_days_ahead": 30,
+    "endpoint_url": "https://thephoenix.org/find-a-class/in-person/",
+    "enabled": true
+  }
+]

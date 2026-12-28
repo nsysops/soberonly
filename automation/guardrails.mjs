@@ -1,9 +1,10 @@
-// Three-layer sober-only guardrail pipeline for automated city ingestion.
-// Layer 1: Deterministic hard blocklist (zero alcohol leakage).
+// Four-layer sober-only guardrail pipeline for automated city ingestion.
+// Layer 1A: Deterministic hard blocklist (zero alcohol leakage, even at sober/dry venues).
+// Layer 1B: Ambiguity override + verified sober organizer / inherently dry institution allowlists.
 // Layer 2: Optional AI sober-minded classifier (conservative fallback to review).
 // Layer 3: Deduplication key + organizer-lock protection helpers.
 
-const HARD_BLOCK_PATTERNS = [
+export const HARD_BLOCK_PATTERNS = [
   /\bsome venues may serve alcohol\b/i,
   /\balcohol may be present\b/i,
   /\bmay include alcohol\b/i,
@@ -20,9 +21,43 @@ const HARD_BLOCK_PATTERNS = [
   /\bdistillery\b/i,
   /\bcocktail class\b/i,
   /\bcocktail hour\b/i,
+  /\bcocktail lounge\b/i,
+  /\bcocktail bar\b/i,
   /\bdrink specials\b/i,
   /\bopen bar\b/i,
   /\bcash bar\b/i,
+  /\bfull bar\b/i,
+  /\bbar available\b/i,
+  /\bbar\s*&\s*grill\b/i,
+  /\bbar\s+and\s+grill\b/i,
+  /\bsaloon\b/i,
+  /\btavern\b/i,
+  /\bpub\b/i,
+  /\bspeakeasy\b/i,
+  /\bdrink ticket\b/i,
+  /\bdrinks included\b/i,
+  /\bbottomless\b/i,
+  /\bbloody mary\b/i,
+  /\bbourbon\b/i,
+  /\btequila\b/i,
+  /\bvodka\b/i,
+  /\bgin\b/i,
+  /\brum\b/i,
+  /\bchampagne\b/i,
+  /\bprosecco\b/i,
+  /\bhard cider\b/i,
+  /\bcider\b/i,
+  /\bmead\b/i,
+  /\bhard seltzer\b/i,
+  /\bseltzer\b/i,
+  /\bkeg\b/i,
+  /\bpint\b/i,
+  /\bdraft beer\b/i,
+  /\bbeer flight\b/i,
+  /\bwine flight\b/i,
+  /\bvineyard\b/i,
+  /\bsommelier\b/i,
+  /\bnightclub\b/i,
   /\bbyob\b/i,
   /\bboozy\b/i,
   /\bpaint and sip\b/i,
@@ -35,6 +70,53 @@ const HARD_BLOCK_PATTERNS = [
   /\bzoolightful\b/i,
   /\b21\+ bar\b/i,
   /\bnightclub bottle service\b/i
+];
+
+export const AMBIGUOUS_REVIEW_PATTERNS = [
+  /\bbeverages for purchase\b/i,
+  /\bdrinks for purchase\b/i,
+  /\brefreshments available\b/i,
+  /\b21\+\b/i,
+  /\bafter hours\b/i,
+  /\bgala\b/i,
+  /\bfundraiser\b/i,
+  /\bcocktail attire\b/i
+];
+
+export const TRUSTED_SOBER_DOMAINS = [
+  'thephoenix.org',
+  'omahaaa.org',
+  'omaha-na.org',
+  'smartrecovery.org',
+  'recoverydharma.org'
+];
+
+export const TRUSTED_DRY_DOMAINS = [
+  'omaha.bibliocommons.com',
+  'omahalibrary.org',
+  'friendsomahalibrary.org',
+  'calendar.outdoornebraska.gov',
+  'parks.cityofomaha.org',
+  'fontenelleforest.org',
+  'lauritzengardens.org',
+  'joslyn.org',
+  'durhammuseum.org',
+  'thekaneko.org',
+  'filmstreams.org'
+];
+
+const TRUSTED_DRY_VENUE_PATTERNS = [
+  /\bpublic library\b/i,
+  /\balano club\b/i,
+  /\b12 step house\b/i,
+  /\bmillard club\b/i,
+  /\bhamilton club\b/i,
+  /\b48th st\.?\s*club\b/i,
+  /\bymca\b/i,
+  /\bcommunity center\b/i,
+  /\bstate park\b/i,
+  /\bnature center\b/i,
+  /\bthe phoenix\b/i
 ];
 
 const HIGH_CONFIDENCE_SOBER_PATTERNS = [
@@ -53,6 +135,20 @@ const HIGH_CONFIDENCE_SOBER_PATTERNS = [
 ];
 
 const TRUSTED_RECOVERY_KINDS = new Set(['AA', 'NA', 'SMART', 'Dharma', 'Recovery']);
+
+export function extractHost(url) {
+  if (!url || typeof url !== 'string') return '';
+  try {
+    return new URL(url).hostname.replace(/^www\./i, '').toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
+function hostMatchesList(host, list) {
+  if (!host) return false;
+  return list.some(domain => host === domain || host.endsWith(`.${domain}`));
+}
 
 export function normalizeDedupeKey(item) {
   const slug = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -77,17 +173,21 @@ export function shouldPreserveExisting(existingRow) {
 
 export function evaluateLayer1(item) {
   if (TRUSTED_RECOVERY_KINDS.has(item.kind)) {
-    return { status: 'approved', confidence: 0.99, reason: 'Trusted recovery fellowship feed' };
+    return { status: 'approved', confidence: 0.99, tier: 'recovery', reason: 'Trusted recovery fellowship feed' };
   }
   const text = [
     item.title,
     item.place,
+    item.venue,
     item.address,
+    item.note,
     item.notes,
+    item.description,
     item.source_label,
     ...(item.formats || [])
   ].filter(Boolean).join(' ');
 
+  // Layer 1A runs BEFORE any sober/dry allowlist so zero-proof menus inside bars always reject.
   for (const rx of HARD_BLOCK_PATTERNS) {
     if (rx.test(text)) {
       return { status: 'rejected', confidence: 0.99, reason: `Layer 1 blocklist matched: ${rx.source}` };
@@ -97,14 +197,31 @@ export function evaluateLayer1(item) {
   const contentText = [
     item.title,
     item.place,
+    item.venue,
     item.address,
+    item.note,
     item.notes,
+    item.description,
     ...(item.formats || [])
   ].filter(Boolean).join(' ');
 
+  // Ambiguity override routes fundraisers, galas, 21+, and evening beverage notes to review.
+  for (const rx of AMBIGUOUS_REVIEW_PATTERNS) {
+    if (rx.test(contentText)) {
+      return { status: 'uncertain', confidence: 0.50, reason: 'Ambiguous alcohol/evening signal; requires review' };
+    }
+  }
+
+  const host = extractHost(item.official_url || item.url);
   const explicitSober = HIGH_CONFIDENCE_SOBER_PATTERNS.some(rx => rx.test(contentText));
-  if (explicitSober) {
-    return { status: 'approved', confidence: 0.93, reason: 'Explicitly alcohol free or sober event' };
+  if (hostMatchesList(host, TRUSTED_SOBER_DOMAINS) || explicitSober) {
+    return { status: 'approved', confidence: 0.94, tier: 'sober_social', reason: 'Explicitly alcohol free or verified sober organizer' };
+  }
+
+  const placeText = [item.place, item.venue, item.address].filter(Boolean).join(' ');
+  const trustedDryVenue = TRUSTED_DRY_VENUE_PATTERNS.some(rx => rx.test(placeText));
+  if (hostMatchesList(host, TRUSTED_DRY_DOMAINS) || trustedDryVenue) {
+    return { status: 'approved', confidence: 0.90, tier: 'city_activity', reason: 'Verified alcohol-free civic or community venue' };
   }
 
   return { status: 'uncertain', confidence: 0.55, reason: 'Needs Layer 2 AI or founder review' };

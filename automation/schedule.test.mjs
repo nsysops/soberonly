@@ -413,3 +413,25 @@ test('Member QA #3: Travel mode converts Omaha CST wall time accurately regardle
   assert.equal(formatTravelTime({ isoDate: '2026-12-28', hhmm: '14:25', targetZone: '' }), '');
 });
 
+test('Outings & events category includes social, recovery, and activity events while excluding AA/NA meetings', () => {
+  const meetings = [
+    MONDAY_NOON,
+    { id: 'm-na-1', kind: 'NA', day: 1, dayName: 'Monday', time: '19:00', title: 'Monday NA', place: 'Community Room', address: '123 Main St', city: 'Omaha', formats: ['Open'], source: 'Omaha NA' }
+  ];
+  const outings = buildFilteredSchedule({
+    events: SAMPLE_EVENTS,
+    meetings,
+    cityShort: 'Omaha',
+    timeZone: 'America/Chicago',
+    period: 'upcoming',
+    category: 'outings',
+    now: NOW_SUN_DEC27
+  });
+  assert.ok(outings.length > 0, 'Expected at least one outing');
+  assert.ok(outings.every(x => x.type === 'event'), 'Expected zero AA/NA meetings in outings');
+  const cats = new Set(outings.map(x => x.cat));
+  assert.ok(cats.has('social'), 'Expected social event in outings');
+  assert.ok(cats.has('recovery'), 'Expected recovery event in outings');
+  assert.ok(cats.has('activity'), 'Expected city activity in outings');
+  assert.ok(!cats.has('AA') && !cats.has('NA'), 'Meetings must be excluded from outings');
+});

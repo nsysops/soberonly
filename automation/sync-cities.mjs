@@ -1,19 +1,26 @@
 // Multi-city sober-only ingestion runner.
 // Usage:
 //   node automation/sync-cities.mjs --dry-run
+//   node automation/sync-cities.mjs --audit --city=omaha-ne
 //   node automation/sync-cities.mjs --city=omaha-ne
 //
 // In live mode, set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.
 // Optionally set AI_CLASSIFIER_API_KEY (Layer 2) and RESEND_API_KEY (failure alerts).
 
+import { readFileSync } from 'node:fs';
 import { createClient } from '@supabase/supabase-js';
 import { evaluateGuardrails, shouldPreserveExisting } from './guardrails.mjs';
 import { fetchAaTsml } from './connectors/aa-tsml.mjs';
 import { fetchNaBmlt } from './connectors/na-bmlt.mjs';
 import { normalizeAndFilterEvents } from './connectors/sober-events.mjs';
+import { fetchIcsFeed } from './connectors/ics-feed.mjs';
+import { fetchRssOrJsonLdFeed } from './connectors/rss-jsonld.mjs';
+import { fetchPhoenixEvents } from './connectors/phoenix-feed.mjs';
+import { fetchWpTribeFeed } from './connectors/wp-tribe.mjs';
 
 const args = process.argv.slice(2);
 const DRY_RUN = args.includes('--dry-run');
+const AUDIT_MODE = args.includes('--audit');
 const cityArg = args.find(a => a.startsWith('--city='))?.split('=')[1] || null;
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -38,10 +45,57 @@ async function sendFailureAlert(sourceName, citySlug, errMsg) {
 
 async function runDrySample() {
   const sampleCandidates = [
-    { title: 'NYE Soul Orbit Sober Dance', place: 'The Church Arthouse', city: 'Omaha', date: '2026-12-31', time: '19:30', note: 'Alcohol free celebration and sober dance.' },
-    { title: 'Dry January Social', place: 'Midtown Crossing', city: 'Omaha', date: '2027-01-09', time: '15:00', note: 'Try nonalcoholic drinks. Some venues may serve alcohol.' },
-    { title: 'Downtown Brewery Trivia', place: 'Riverfront Taproom', city: 'Omaha', date: '2027-01-12', time: '19:00', note: 'Craft beer specials and trivia.' },
-    { title: 'Winter Community Art Walk', place: 'Benson Gallery', city: 'Omaha', date: '2027-01-15', time: '18:00', note: 'Free local art exhibits across the block.' }
+    {
+      title: 'The Phoenix Omaha Morning Climb',
+      place: 'The Phoenix Omaha',
+      city: 'Omaha',
+      date: '2027-01-10',
+      time: '09:00',
+      url: 'https://thephoenix.org/find-a-class/in-person/',
+      note: 'Free sober active community climbing session.'
+    },
+    {
+      title: 'Winter Board Game Night',
+      place: 'Omaha Public Library',
+      city: 'Omaha',
+      date: '2027-01-14',
+      time: '18:00',
+      url: 'https://omaha.bibliocommons.com/events/rss/all',
+      note: 'Drop in for tabletop games and puzzles.'
+    },
+    {
+      title: 'After Hours Museum Gala',
+      place: 'Joslyn Art Museum',
+      city: 'Omaha',
+      date: '2027-01-20',
+      time: '19:30',
+      url: 'https://joslyn.org/calendar/',
+      note: 'Annual fundraiser gala with beverages for purchase.'
+    },
+    {
+      title: 'Dry January Mocktail Night',
+      place: 'Riverfront Taproom',
+      city: 'Omaha',
+      date: '2027-01-12',
+      time: '19:00',
+      note: 'Zero-proof mocktails alongside our full bar and craft beer list.'
+    },
+    {
+      title: 'Downtown Brewery Trivia',
+      place: 'Old Market Pub',
+      city: 'Omaha',
+      date: '2027-01-12',
+      time: '19:00',
+      note: 'Pint specials and trivia.'
+    },
+    {
+      title: 'New Year Pub Crawl',
+      place: 'Downtown',
+      city: 'Omaha',
+      date: '2027-01-01',
+      time: '20:00',
+      note: 'Drink tickets included at five stops.'
+    }
   ];
   const res = await normalizeAndFilterEvents(sampleCandidates, { citySlug: 'omaha-ne', aiApiKey: AI_CLASSIFIER_API_KEY });
   console.log('Dry-run guardrail summary (omaha-ne):');
@@ -49,8 +103,97 @@ async function runDrySample() {
   console.log(`  Pending review (Founder Desk): ${res.review.length}`);
   console.log(`  Rejected (alcohol risk): ${res.rejected.length}`);
   for (const r of [...res.approved, ...res.review, ...res.rejected]) {
-    console.log(`  [${r.guardrail_status}] ${r.title} (${r.guardrail_reason})`);
+    console.log(`  [${r.guardrail_status}${r.source_tier ? `:${r.source_tier}` : ''}] ${r.title} (${r.guardrail_reason})`);
   }
+}
+
+async function fetchByConnector(src) {
+  if (src.connector_type === 'aa_tsml') {
+    const rows = await fetchAaTsml(src.endpoint_url, { citySlug: src.city_slug, sourceLabel: src.source_name });
+    return { approved: rows, review: [], rejected: [] };
+  }
+  if (src.connector_type === 'na_bmlt') {
+    const rows = await fetchNaBmlt(src.endpoint_url, { citySlug: src.city_slug, sourceLabel: src.source_name });
+    return { approved: rows, review: [], rejected: [] };
+  }
+  if (src.connector_type === 'ics_feed') {
+    return fetchIcsFeed(src.endpoint_url, {
+      citySlug: src.city_slug,
+      sourceLabel: src.source_name,
+      aiApiKey: AI_CLASSIFIER_API_KEY
+    });
+  }
+  if (src.connector_type === 'rss_jsonld') {
+    return fetchRssOrJsonLdFeed(src.endpoint_url, {
+      citySlug: src.city_slug,
+      sourceLabel: src.source_name,
+      maxDaysAhead: src.max_days_ahead ?? 30,
+      adultOnly: src.adult_only === true,
+      aiApiKey: AI_CLASSIFIER_API_KEY
+    });
+  }
+  if (src.connector_type === 'wp_tribe') {
+    return fetchWpTribeFeed(src.endpoint_url, {
+      citySlug: src.city_slug,
+      sourceLabel: src.source_name,
+      defaultKind: src.default_kind || 'City',
+      maxDaysAhead: src.max_days_ahead ?? 30,
+      adultOnly: src.adult_only !== false,
+      aiApiKey: AI_CLASSIFIER_API_KEY
+    });
+  }
+  if (src.connector_type === 'phoenix_feed') {
+    return fetchPhoenixEvents(src.endpoint_url, {
+      citySlug: src.city_slug,
+      sourceLabel: src.source_name,
+      aiApiKey: AI_CLASSIFIER_API_KEY
+    });
+  }
+  if (src.connector_type === 'sober_json') {
+    const resp = await fetch(src.endpoint_url, { signal: AbortSignal.timeout(10000) });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const raw = await resp.json();
+    return normalizeAndFilterEvents(raw, {
+      citySlug: src.city_slug,
+      sourceLabel: src.source_name,
+      aiApiKey: AI_CLASSIFIER_API_KEY
+    });
+  }
+  throw new Error(`Unsupported connector_type: ${src.connector_type}`);
+}
+
+async function runAuditMode() {
+  const registryUrl = new URL('./sources/omaha-sources.json', import.meta.url);
+  const allSources = JSON.parse(readFileSync(registryUrl, 'utf8'));
+  const sources = allSources.filter(s => s.enabled && (!cityArg || s.city_slug === cityArg));
+  console.log(`Source audit (${cityArg || 'all'}): checking ${sources.length} enabled source(s)...`);
+
+  const rows = [];
+  for (const src of sources) {
+    try {
+      const res = await fetchByConnector(src);
+      rows.push({
+        source_name: src.source_name,
+        connector: src.connector_type,
+        tier: src.tier,
+        status: 'ok',
+        approved: res.approved.length,
+        pending_review: res.review.length,
+        rejected: res.rejected.length
+      });
+    } catch (err) {
+      rows.push({
+        source_name: src.source_name,
+        connector: src.connector_type,
+        tier: src.tier,
+        status: `unreachable (${err.message})`,
+        approved: 0,
+        pending_review: 0,
+        rejected: 0
+      });
+    }
+  }
+  console.table(rows);
 }
 
 async function runLiveSync() {
@@ -63,22 +206,8 @@ async function runLiveSync() {
   console.log(`Found ${sources.length} enabled city source(s).`);
   for (const src of sources) {
     try {
-      let rows = [];
-      if (src.connector_type === 'aa_tsml') {
-        rows = await fetchAaTsml(src.endpoint_url, { citySlug: src.city_slug, sourceLabel: src.source_name });
-      } else if (src.connector_type === 'na_bmlt') {
-        rows = await fetchNaBmlt(src.endpoint_url, { citySlug: src.city_slug, sourceLabel: src.source_name });
-      } else if (src.connector_type === 'sober_json') {
-        const resp = await fetch(src.endpoint_url);
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-        const raw = await resp.json();
-        const filtered = await normalizeAndFilterEvents(raw, {
-          citySlug: src.city_slug,
-          sourceLabel: src.source_name,
-          aiApiKey: AI_CLASSIFIER_API_KEY
-        });
-        rows = [...filtered.approved, ...filtered.review];
-      }
+      const fetched = await fetchByConnector(src);
+      const rows = [...fetched.approved, ...fetched.review];
 
       let upserted = 0;
       for (const row of rows) {
@@ -128,7 +257,9 @@ async function runLiveSync() {
   }
 }
 
-if (DRY_RUN || !SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
+if (AUDIT_MODE) {
+  await runAuditMode();
+} else if (DRY_RUN || !SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
   if (!DRY_RUN) {
     console.log('SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY not set; running dry-run verification instead.');
   }
